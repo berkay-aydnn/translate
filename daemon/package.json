@@ -1,0 +1,17 @@
+{
+  "name": "translate-daemon",
+  "version": "0.1.0",
+  "description": "Arka planda çalışan, çevrimiçi/çevrimdışı çeviri daemon'u ve CLI",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "translate-cli": "bin/translate-cli.js"
+  },
+  "scripts": {
+    "start": "node bin/translate-cli.js daemon",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
