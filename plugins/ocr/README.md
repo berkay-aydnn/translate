@@ -38,7 +38,8 @@ Dosyayı oluşturup aşağıdaki ayarı ekleyin. Dosya zaten varsa diğer eklent
 3. Komuta bir tuş birleşimi atayın. Kısayola bastıktan sonra çevrilecek bölgeyi sürükleyerek seçin.
 
 ```sh
-node "/home/berkay/Desktop/Working/Translate/plugins/ocr/bin/translate-ocr.js" --notify
+translate-cli ocr
+# ya da doğrudan: node "<depo yolu>/plugins/ocr/bin/translate-ocr.js" --notify
 ```
 
 ## Testler

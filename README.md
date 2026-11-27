@@ -1,6 +1,6 @@
 # Çeviri — arka planda çalışan masaüstü çeviri aracı
 
-Bir metni seçin, kısayola basın (varsayılan **Meta+Alt+T**). Çeviri, imlecin yanında açılan küçük bir popup'ta görünür.
+Bir metni seçin, kısayola basın (varsayılan **Alt+Q**). Çeviri, imlecin yanında açılan küçük bir popup'ta görünür.
 İnternet varken Google ile çeviri yapılır. İnternet yoksa Mozilla'nın Firefox'ta kullandığı yerel modellere geçilir.
 Ücretsizdir, kota yoktur ve veritabanı gerekmez.
 

@@ -1,15 +1,27 @@
 #!/usr/bin/env node
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { constants, tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { captureRegion } from '../src/capture.js';
-import { readSettings } from '../src/settings.js';
+import { readSettings, settingsPath } from '../src/settings.js';
 import { cleanText } from '../src/text.js';
 
 const run = promisify(execFile);
-const daemonUrl = 'http://127.0.0.1:47321/v1/translate';
+/** Daemon portu: TRANSLATE_APP_PORT → config.json içindeki port → 47321. */
+async function daemonPort(env = process.env) {
+  const fromEnv = Number(env.TRANSLATE_APP_PORT);
+  if (Number.isInteger(fromEnv) && fromEnv > 0) return fromEnv;
+  try {
+    const cfg = JSON.parse(await readFile(path.join(path.dirname(settingsPath(env)), 'config.json'), 'utf8'));
+    if (Number.isInteger(cfg.port) && cfg.port > 0) return cfg.port;
+  } catch {}
+  return 47321;
+}
+const port = await daemonPort();
+const daemonAddr = `127.0.0.1:${port}`;
+const daemonUrl = `http://${daemonAddr}/v1/translate`;
 const installTesseract = 'Fedora: sudo dnf install tesseract tesseract-langpack-eng tesseract-langpack-tur';
 
 async function tesseract(args, signal) {
@@ -53,9 +65,9 @@ async function translate(payload, controller) {
     } catch (error) {
       controller.signal.throwIfAborted();
       if (error.cause?.code === 'ECONNREFUSED') {
-        throw new Error('Çeviri daemon’u çalışmıyor (127.0.0.1:47321). Translate uygulamasını veya daemon’u başlatın.');
+        throw new Error(`Çeviri daemon’u çalışmıyor (${daemonAddr}). Translate uygulamasını veya daemon’u başlatın.`);
       }
-      throw new Error('Çeviri daemon’una bağlanılamadı (127.0.0.1:47321).', { cause: error });
+      throw new Error(`Çeviri daemon’una bağlanılamadı (${daemonAddr}).`, { cause: error });
     }
 
     const data = await response.json().catch(() => {
@@ -133,7 +145,7 @@ async function main() {
     const text = await readScreen(settings.languages, signal);
     if (!text) throw new Error('Seçilen bölgede metin bulunamadı.');
 
-    const result = await translate({ text, from: values.from, to: values.to }, controller);
+    const result = await translate({ text, from: values.from, to: values.to, source: 'ocr' }, controller);
     signal.throwIfAborted();
     console.log(JSON.stringify(result));
     if (values.notify) {

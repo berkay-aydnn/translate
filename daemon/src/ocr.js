@@ -14,10 +14,11 @@ const TIMEOUT_MS = 120_000; // kullanıcı bölge seçerken bekleyebilir
 const LANG_RE = /^[a-z]{2,3}$/;
 
 export class OcrBridge {
-  constructor({ plugins, cli = OCR_CLI, env = process.env }) {
+  constructor({ plugins, port, cli = OCR_CLI, env = process.env }) {
     this.plugins = plugins;
     this.cli = cli;
-    this.env = env;
+    // CLI çeviri isteğini doğru porta göndersin.
+    this.env = port ? { ...env, TRANSLATE_APP_PORT: String(port) } : env;
     this.running = null;
   }
 

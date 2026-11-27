@@ -20,9 +20,13 @@ if command -v kwriteconfig6 >/dev/null; then
   "${KGA[@]}" unregister ss dev.berkay.translate-popup.desktop _launch >/dev/null 2>&1
   kbuildsycoca6 >/dev/null 2>&1
   kwriteconfig6 --file kglobalshortcutsrc --group services --group dev.berkay.translate-popup.desktop --key _launch --delete
-  RULES="$(kreadconfig6 --file kwinrulesrc --group General --key rules | tr ',' '\n' | grep -vx translate-popup | paste -sd, -)"
-  kwriteconfig6 --file kwinrulesrc --group General --key rules "$RULES"
-  kwriteconfig6 --file kwinrulesrc --group General --key count "$( [[ -z "$RULES" ]] && echo 0 || awk -F, '{print NF}' <<<"$RULES")"
+  for key in Order rules; do
+    CUR="$(kreadconfig6 --file kwinrulesrc --group General --key "$key")"
+    [[ -z "$CUR" ]] && continue
+    NEW="$(tr ',' '\n' <<<"$CUR" | grep -vx translate-popup | paste -sd, -)"
+    kwriteconfig6 --file kwinrulesrc --group General --key "$key" "$NEW"
+    [[ "$key" == rules ]] && kwriteconfig6 --file kwinrulesrc --group General --key count "$( [[ -z "$NEW" ]] && echo 0 || awk -F, '{print NF}' <<<"$NEW")"
+  done
   for k in Description title titlematch wmclass wmclassmatch placement placementrule above aboverule skiptaskbar skiptaskbarrule skipswitcher skipswitcherrule; do
     kwriteconfig6 --file kwinrulesrc --group translate-popup --key "$k" --delete
   done

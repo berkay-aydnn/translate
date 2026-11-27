@@ -27,7 +27,7 @@ export async function startDaemon({ paths = resolvePaths(), port: portOverride }
   const translator = new Translator({ config, packs, bergamot, history, plugins });
   const port = portOverride || cfg.port;
   const pluginHost = new PluginHost({ plugins, port });
-  const ocr = new OcrBridge({ plugins });
+  const ocr = new OcrBridge({ plugins, port });
 
   const app = {
     paths,

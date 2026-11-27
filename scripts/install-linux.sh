@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Çeviri uygulamasını mevcut kullanıcı için kurar (sudo gerekmez).
 #
-#   ./scripts/install-linux.sh                 # varsayılan kısayol: Meta+Alt+T
+#   ./scripts/install-linux.sh                 # varsayılan kısayol: Alt+Q
 #   SHORTCUT="Ctrl+Alt+Y" ./scripts/install-linux.sh
 #   NO_PACKS=1 ./scripts/install-linux.sh      # en-tr / tr-en paketlerini indirme
 #
@@ -14,7 +14,7 @@
 #   6. Çevrimdışı en-tr / tr-en paketlerini indirir
 set -euo pipefail
 
-SHORTCUT="${SHORTCUT:-Meta+Alt+T}"
+SHORTCUT="${SHORTCUT:-Alt+Q}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}/translate"
 BIN="$HOME/.local/bin"
@@ -94,13 +94,16 @@ Nice=5
 [Install]
 WantedBy=graphical-session.target
 EOF
-systemctl --user daemon-reload
-"$BIN/translate-cli" stop >/dev/null 2>&1 || true
-systemctl --user enable --now translate.service
-systemctl --user restart translate.service
-
-for _ in $(seq 1 30); do "$BIN/translate-cli" status >/dev/null 2>&1 && break; sleep 0.2; done
-"$BIN/translate-cli" status >/dev/null 2>&1 || die "Daemon başlamadı: journalctl --user -u translate -n 50"
+# Not: systemctl çağrıları engellemesiz (--no-block) ve zaman aşımlıdır; kullanıcı oturumunun
+# systemd iş kuyruğunu asla bekletmemeli. Systemd dışında (CLI'ın) başlattığı daemon varsa önce durdurulur.
+timeout 20 systemctl --user daemon-reload
+if ! systemctl --user is-active --quiet translate.service; then
+  "$BIN/translate-cli" stop >/dev/null 2>&1 || true
+fi
+timeout 20 systemctl --user enable translate.service
+timeout 20 systemctl --user restart --no-block translate.service
+for _ in $(seq 1 50); do systemctl --user is-active --quiet translate.service && "$BIN/translate-cli" status >/dev/null 2>&1 && break; sleep 0.2; done
+systemctl --user is-active --quiet translate.service || die "Daemon başlamadı: journalctl --user -u translate -n 50"
 
 # --- 4. Kısayol ---------------------------------------------------------------
 mkdir -p "$APPS"
@@ -134,7 +137,7 @@ if [[ "$DESKTOP" == *KDE* ]] && command -v kwriteconfig6 >/dev/null; then
   say "KDE kısayolu atanıyor: $SHORTCUT"
   # kglobalaccel, .desktop servisini KService önbelleğinde görmeden kısayolu kabul etmez.
   kbuildsycoca6 >/dev/null 2>&1 || true
-  # "Meta+Alt+T" → Qt tuş kodu (değiştiriciler | tuş)
+  # "Alt+Q" → Qt tuş kodu (değiştiriciler | tuş)
   qt_key() {
     local code=0 part key
     IFS='+' read -ra parts <<<"$1"
@@ -180,9 +183,15 @@ if [[ "$DESKTOP" == *KDE* ]] && command -v kwriteconfig6 >/dev/null; then
   kwriteconfig6 --file kwinrulesrc --group "$RULE" --key skiptaskbarrule 2
   kwriteconfig6 --file kwinrulesrc --group "$RULE" --key skipswitcher true
   kwriteconfig6 --file kwinrulesrc --group "$RULE" --key skipswitcherrule 2
+  # Plasma 6.x yeni biçim: [General] Order=a,b  ·  eski biçim: rules=a,b + count=N
+  ORDER="$(kreadconfig6 --file kwinrulesrc --group General --key Order)"
   RULES="$(kreadconfig6 --file kwinrulesrc --group General --key rules)"
-  if [[ ",$RULES," != *",$RULE,"* ]]; then
-    RULES="${RULES:+$RULES,}$RULE"
+  if [[ -n "$ORDER" || -z "$RULES" ]]; then
+    if [[ ",$ORDER," != *",$RULE,"* ]]; then
+      kwriteconfig6 --file kwinrulesrc --group General --key Order "${ORDER:+$ORDER,}$RULE"
+    fi
+  elif [[ ",$RULES," != *",$RULE,"* ]]; then
+    RULES="$RULES,$RULE"
     kwriteconfig6 --file kwinrulesrc --group General --key rules "$RULES"
     kwriteconfig6 --file kwinrulesrc --group General --key count "$(awk -F, '{print NF}' <<<"$RULES")"
   fi
