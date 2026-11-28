@@ -5,12 +5,18 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolvePaths } from '../src/paths.js';
 import { DEFAULT_PORT } from '../src/config.js';
+import { parsePairId } from '../src/packs.js';
 import { platform } from '../src/platform/index.js';
 import { spawnDetached } from '../src/platform/run.js';
 
 const SELF = fileURLToPath(import.meta.url);
 const REPO_ROOT = path.resolve(path.dirname(SELF), '..', '..');
 const paths = resolvePaths();
+/**
+ * Daemon'un Node bayrakları (systemd servisi de aynılarını kullanır). Daemon'un işi JSON ve ağ G/Ç'si;
+ * JIT derleyicisine ihtiyacı yok. --jitless boşta belleği ~20 MB azaltır. Yerel model alt süreci JIT'li çalışır.
+ */
+export const DAEMON_NODE_ARGS = ['--jitless'];
 
 const HELP = `translate-cli — çeviri daemon'u ve komut satırı aracı
 
@@ -75,7 +81,7 @@ async function ensureDaemon() {
   if (await isRunning()) return;
   fs.mkdirSync(paths.dataDir, { recursive: true });
   const log = fs.openSync(path.join(paths.dataDir, 'daemon.log'), 'a');
-  const child = spawn(process.execPath, [SELF, 'daemon'], { detached: true, stdio: ['ignore', log, log] });
+  const child = spawn(process.execPath, [...DAEMON_NODE_ARGS, SELF, 'daemon'], { detached: true, stdio: ['ignore', log, log] });
   child.unref();
   for (let i = 0; i < 50; i++) {
     await new Promise((r) => setTimeout(r, 100));
@@ -209,7 +215,9 @@ async function cmdPacks([sub, ...args]) {
   } else if (sub === 'install') {
     if (!args.length) throw new Error('Örnek: translate-cli packs install en-tr tr-en');
     for (const id of args) {
-      const [from, to] = id.split('-');
+      const pair = parsePairId(id);
+      if (!pair) throw new Error(`Geçersiz paket adı: ${id} (örnek: en-de, en-zh-Hans)`);
+      const [from, to] = pair;
       process.stdout.write(`${id} indiriliyor... `);
       const r = await api('POST', '/packs', { from, to }, { timeoutMs: 15 * 60 * 1000 });
       console.log(`tamam (v${r.version})`);

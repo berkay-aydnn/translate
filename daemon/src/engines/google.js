@@ -1,3 +1,4 @@
+import { lightFetch } from '../http-client.js';
 import { AppError } from '../errors.js';
 
 /**
@@ -7,7 +8,7 @@ import { AppError } from '../errors.js';
  */
 const ENDPOINT = 'https://translate.googleapis.com/translate_a/single';
 
-export async function googleTranslate({ text, from = 'auto', to, dictionary = false, timeoutMs = 3500, fetchImpl = fetch }) {
+export async function googleTranslate({ text, from = 'auto', to, dictionary = false, timeoutMs = 3500, fetchImpl = lightFetch }) {
   const params = new URLSearchParams([
     ['client', 'gtx'],
     ['sl', from],

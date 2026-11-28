@@ -25,7 +25,9 @@ export async function startDaemon({ paths = resolvePaths(), port: portOverride }
   const history = await new History({ file: paths.historyFile, limit: cfg.historyLimit }).load();
   const plugins = await new PluginManager(paths.pluginsFile).load();
   const translator = new Translator({ config, packs, bergamot, history, plugins });
-  const port = portOverride || cfg.port;
+  // Öncelik: çağıran → TRANSLATE_APP_PORT (CLI ile aynı) → config.json
+  const envPort = Number(process.env.TRANSLATE_APP_PORT);
+  const port = portOverride || (Number.isInteger(envPort) && envPort > 0 ? envPort : cfg.port);
   const pluginHost = new PluginHost({ plugins, port });
   const ocr = new OcrBridge({ plugins, port });
 

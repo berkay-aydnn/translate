@@ -27,7 +27,7 @@ if command -v kwriteconfig6 >/dev/null; then
     kwriteconfig6 --file kwinrulesrc --group General --key "$key" "$NEW"
     [[ "$key" == rules ]] && kwriteconfig6 --file kwinrulesrc --group General --key count "$( [[ -z "$NEW" ]] && echo 0 || awk -F, '{print NF}' <<<"$NEW")"
   done
-  for k in Description title titlematch wmclass wmclassmatch placement placementrule above aboverule skiptaskbar skiptaskbarrule skipswitcher skipswitcherrule; do
+  for k in Description title titlematch wmclass wmclassmatch placement placementrule above aboverule skiptaskbar skiptaskbarrule skipswitcher skipswitcherrule noborder noborderrule; do
     kwriteconfig6 --file kwinrulesrc --group translate-popup --key "$k" --delete
   done
   dbus-send --session --type=method_call --dest=org.kde.KWin /KWin org.kde.KWin.reconfigure 2>/dev/null

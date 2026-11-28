@@ -20,7 +20,7 @@ export const DEFAULTS = Object.freeze({
   /** Ağ hatasından sonra bu süre boyunca çevrimiçi denenmez (gereksiz bekleme olmasın). */
   onlineRetryAfterSeconds: 30,
   /** Yerel model bu kadar saniye kullanılmazsa bellekten tamamen atılır. 0 = hiç atma. */
-  offlineIdleUnloadSeconds: 180,
+  offlineIdleUnloadSeconds: 60,
   /** Geçmişte tutulacak çeviri sayısı. 0 = geçmiş kapalı. */
   historyLimit: 100,
   /** Popup arayüzünün çalıştırılabilir dosyası. Boşsa bilinen konumlarda aranır. */

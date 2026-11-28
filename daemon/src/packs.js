@@ -1,3 +1,4 @@
+import { lightFetch } from './http-client.js';
 import { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
@@ -20,7 +21,16 @@ import { AppError, badRequest, notFound } from './errors.js';
 const RS_BASE = 'https://firefox.settings.services.mozilla.com/v1';
 const RS_RECORDS = `${RS_BASE}/buckets/main/collections/translations-models/records`;
 const CATALOG_TTL_MS = 60 * 60 * 1000;
-const PAIR_RE = /^[a-z]{2,3}$/;
+/** Dil kodu: "tr", "en" ya da yazı sistemi alt etiketli "zh-Hans" / "zh-Hant". */
+const LANG = '[a-z]{2,3}(?:-[A-Z][a-z]{3})?';
+const PAIR_RE = new RegExp(`^${LANG}$`);
+const PACK_ID_RE = new RegExp(`^(${LANG})-(${LANG})$`);
+
+/** "en-zh-Hans" → ["en", "zh-Hans"]; geçersizse null. */
+export function parsePairId(id) {
+  const m = PACK_ID_RE.exec(String(id));
+  return m ? [m[1], m[2]] : null;
+}
 
 export const FILE_TYPES = ['model', 'lex', 'vocab', 'srcvocab', 'trgvocab'];
 
@@ -107,7 +117,7 @@ export function buildCatalog(records, attachmentsBase) {
 }
 
 export class PackManager extends EventEmitter {
-  constructor({ packsFile, packsDir, fetchImpl = fetch }) {
+  constructor({ packsFile, packsDir, fetchImpl = lightFetch }) {
     super();
     this.packsFile = packsFile;
     this.packsDir = packsDir;
@@ -296,7 +306,7 @@ export class PackManager extends EventEmitter {
 
   async _download(file, dest, onChunk) {
     const res = await this.fetch(file.url, { signal: AbortSignal.timeout(10 * 60 * 1000) });
-    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status} (${file.name})`);
+    if (!res.ok) throw new Error(`HTTP ${res.status} (${file.name})`);
     const hash = createHash('sha256');
     const meter = new Transform({
       transform(chunk, _enc, cb) {
@@ -305,7 +315,9 @@ export class PackManager extends EventEmitter {
         cb(null, chunk);
       },
     });
-    await pipeline(Readable.fromWeb(res.body), meter, createWriteStream(dest));
+    // lightFetch Node akışı verir; fetch uyumlu bir sahte (testler) Web akışı verebilir.
+    const source = res.stream ?? Readable.fromWeb(res.body);
+    await pipeline(source, meter, createWriteStream(dest));
     const digest = hash.digest('hex');
     if (file.sha256 && digest !== file.sha256) {
       throw new Error(`${file.name} doğrulanamadı (sha256 uyuşmuyor)`);

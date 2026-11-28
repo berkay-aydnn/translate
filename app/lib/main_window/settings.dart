@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../api/daemon_client.dart';
-import '../languages.dart';
+import '../ui/theme.dart';
+import '../ui/widgets.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
@@ -107,101 +108,159 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Widget _choice(
-    String key,
-    String label,
-    List<DropdownMenuItem<String>> options,
-    String value,
-  ) => InputDecorator(
-    decoration: InputDecoration(labelText: label),
-    child: DropdownButtonHideUnderline(
-      child: DropdownButton<String>(
-        isExpanded: true,
-        value: value,
-        items: options,
-        onChanged: _saving
-            ? null
-            : (next) => setState(() => _draft[key] = next!),
+  /// Ayar satırı: solda başlık + açıklama, sağda denetim.
+  Widget _row(String title, String? help, Widget control, {double width = 220}) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                if (help != null) ...[
+                  const SizedBox(height: 2),
+                  Text(help, style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant)),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 16),
+          SizedBox(width: width, child: Align(alignment: Alignment.centerRight, child: control)),
+        ],
       ),
+    );
+  }
+
+  Widget _group(List<Widget> rows) => Card(
+    child: Column(
+      children: [
+        for (final (i, row) in rows.indexed) ...[
+          if (i > 0) const Divider(indent: 16, endIndent: 16),
+          row,
+        ],
+      ],
     ),
+  );
+
+  Widget _segmented(String key, Map<String, String> options, String value) => SegmentedButton<String>(
+    showSelectedIcon: false,
+    style: SegmentedButton.styleFrom(visualDensity: VisualDensity.compact),
+    segments: [for (final e in options.entries) ButtonSegment(value: e.key, label: Text(e.value))],
+    selected: {value},
+    onSelectionChanged: _saving ? null : (s) => setState(() => _draft[key] = s.first),
+  );
+
+  Widget _numberField(String key, String suffix) => TextFormField(
+    controller: _controllers[key],
+    enabled: !_saving,
+    keyboardType: TextInputType.number,
+    textAlign: TextAlign.right,
+    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+    validator: (value) => int.tryParse(value ?? '') == null ? 'Sayı girin' : null,
+    onChanged: (value) => setState(() => _draft[key] = value),
+    decoration: InputDecoration(suffixText: suffix),
   );
 
   @override
   Widget build(BuildContext context) {
     final config = widget.config;
     final status = widget.status;
-    if (config == null) return const Center(child: Text('Ayarlar bekleniyor.'));
+    final scheme = Theme.of(context).colorScheme;
+    if (config == null) return const EmptyState(icon: Icons.hourglass_empty, title: 'Ayarlar yükleniyor…');
     final target = _draft['targetLanguage'] ?? config.targetLanguage;
     final alternate = _draft['alternateLanguage'] ?? config.alternateLanguage;
+    final provider = _draft['onlineProvider'] ?? config.onlineProvider;
+    final dirty = _draft.isNotEmpty;
     return Form(
       key: _form,
-      child: ListView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _choice('targetLanguage', 'Hedef dil', languageItems(target), target),
-          _choice(
-            'alternateLanguage',
-            'Alternatif dil',
-            languageItems(alternate),
-            alternate,
-          ),
-          _choice('engine', 'Motor', const [
-            DropdownMenuItem(value: 'auto', child: Text('Otomatik')),
-            DropdownMenuItem(value: 'online', child: Text('Çevrimiçi')),
-            DropdownMenuItem(value: 'offline', child: Text('Çevrimdışı')),
-          ], _draft['engine'] ?? config.engine),
-          _choice('onlineProvider', 'Çevrimiçi sağlayıcı', const [
-            DropdownMenuItem(value: 'google', child: Text('Google')),
-            DropdownMenuItem(value: 'deepl', child: Text('DeepL')),
-          ], _draft['onlineProvider'] ?? config.onlineProvider),
-          TextFormField(
-            controller: _controllers['deeplApiKey'],
-            obscureText: true,
-            enabled: !_saving,
-            autocorrect: false,
-            enableSuggestions: false,
-            onChanged: (value) => _draft['deeplApiKey'] = value,
-            decoration: const InputDecoration(labelText: 'DeepL API anahtarı'),
-          ),
-          for (final field in _numberFields.entries)
-            TextFormField(
-              controller: _controllers[field.key],
-              enabled: !_saving,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              validator: (value) => int.tryParse(value ?? '') == null
-                  ? 'Geçerli bir sayı girin.'
-                  : null,
-              onChanged: (value) => _draft[field.key] = value,
-              decoration: InputDecoration(labelText: field.value),
-            ),
-          const SizedBox(height: 16),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton(
-              onPressed: _saving ? null : _save,
-              child: const Text('Kaydet'),
-            ),
-          ),
-          if (_feedback case final feedback?)
-            Text(
-              feedback,
-              style: _saved
-                  ? null
-                  : TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          const SizedBox(height: 16),
-          if (status != null)
-            Card(
-              child: ListTile(
-                title: const Text('Daemon durumu'),
-                subtitle: Text(
-                  'Sürüm ${status.version} · ${status.memoryMB} MB · '
-                  '${status.online ? 'Çevrimiçi' : 'Çevrimdışı'}\n'
-                  'Bellekteki modeller: ${status.models.isEmpty ? 'Yok' : status.models.join(', ')}',
+          PageHeader(
+            title: 'Ayarlar',
+            subtitle: 'Değişiklikler daemon\'a kaydedilir ve hemen uygulanır.',
+            actions: [
+              if (_feedback case final feedback?)
+                Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: Text(feedback, style: TextStyle(fontSize: 13, color: _saved ? AppTheme.online : scheme.error)),
                 ),
-              ),
+              FilledButton(onPressed: _saving || !dirty ? null : _save, child: const Text('Kaydet')),
+            ],
+          ),
+          Expanded(
+            child: ListView(
+              children: [
+                if (status != null) _statusCard(status),
+                const SectionLabel('Dil'),
+                _group([
+                  _row('Hedef dil', 'Seçili metin bu dile çevrilir.',
+                      LanguageButton(value: target, onChanged: (v) => setState(() => _draft['targetLanguage'] = v))),
+                  _row('Alternatif dil', 'Metin zaten hedef dildeyse bu dile çevrilir.',
+                      LanguageButton(value: alternate, onChanged: (v) => setState(() => _draft['alternateLanguage'] = v))),
+                ]),
+                const SectionLabel('Çeviri motoru'),
+                _group([
+                  _row('Motor', 'Otomatik: internet varsa çevrimiçi, yoksa yerel model.',
+                      _segmented('engine', const {'auto': 'Otomatik', 'online': 'Çevrimiçi', 'offline': 'Yerel'}, _draft['engine'] ?? config.engine),
+                      width: 280),
+                  _row('Çevrimiçi sağlayıcı', 'Google anahtarsız ve sınırsızdır. DeepL için API anahtarı gerekir.',
+                      _segmented('onlineProvider', const {'google': 'Google', 'deepl': 'DeepL'}, provider)),
+                  if (provider == 'deepl')
+                    _row('DeepL API anahtarı', 'Ücretsiz plan: ayda 500.000 karakter.',
+                        TextFormField(
+                          controller: _controllers['deeplApiKey'],
+                          obscureText: true,
+                          enabled: !_saving,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          onChanged: (value) => setState(() => _draft['deeplApiKey'] = value),
+                          decoration: const InputDecoration(hintText: 'xxxxxxxx:fx'),
+                        ),
+                        width: 260),
+                  _row('Çevrimiçi zaman aşımı', 'Bu süre aşılırsa yerel modele geçilir.', _numberField('onlineTimeoutMs', 'ms'), width: 140),
+                ]),
+                const SectionLabel('Kaynak kullanımı'),
+                _group([
+                  _row('Yerel modeli boşaltma', 'Kullanılmayan yerel model bu süre sonunda bellekten atılır.',
+                      _numberField('offlineIdleUnloadSeconds', 'sn'), width: 140),
+                  _row('Geçmiş', 'Saklanacak çeviri sayısı (0 = kapalı).', _numberField('historyLimit', 'kayıt'), width: 140),
+                ]),
+                const SizedBox(height: 16),
+              ],
             ),
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _statusCard(DaemonStatus status) {
+    final scheme = Theme.of(context).colorScheme;
+    Widget stat(String label, String value, {Color? color}) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+          const SizedBox(height: 4),
+          Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: color)),
+        ],
+      ),
+    );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            stat('Bağlantı', status.online ? 'Çevrimiçi' : 'Çevrimdışı', color: status.online ? AppTheme.online : AppTheme.offline),
+            stat('Daemon belleği', '${status.memoryMB} MB'),
+            stat('Yerel model', status.models.isEmpty ? 'Yüklü değil' : status.models.join(', ')),
+            stat('Sürüm', status.version),
+          ],
+        ),
       ),
     );
   }

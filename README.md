@@ -6,8 +6,8 @@ Bir metni seçin, kısayola basın (varsayılan **Alt+Q**). Çeviri, imlecin yan
 
 - **Arka planda çalışır.** Daemon systemd kullanıcı servisi olarak oturumla birlikte başlar. Arayüz kapalıyken de kısayol çalışır.
 - **Çevrimiçi ve çevrimdışı.** Ağ hatasında otomatik olarak yerel modele geçer, 30 sn boyunca ağı beklemeden yerelden devam eder.
-- **Hafif.** Daemon boşta ~85 MB kullanır. Yerel model yalnızca gerektiğinde ayrı bir süreçte yüklenir
-  (~100 ms) ve 3 dk kullanılmazsa süreç kapatılıp bellek tamamen geri verilir.
+- **Hafif.** Daemon boşta ~65-70 MB kullanır (`--jitless`, `fetch` yerine `node:https`). Yerel model yalnızca gerektiğinde ayrı bir süreçte yüklenir
+  (~0,4 sn) ve 1 dk kullanılmazsa süreç kapatılıp bellek tamamen geri verilir. Popup yalnızca açıkken çalışır.
 - **Dil paketleri.** Mozilla kataloğundaki 116 dil çiftinden istediğiniz kurulabilir, kendi modelinizi de ekleyebilirsiniz.
 - **Eklentiler.** Sözlük modu, sistem tepsisi ve ekrandan çeviri (OCR) isteğe bağlıdır. Hepsi varsayılan olarak kapalıdır
   ve kapalıyken hiç yüklenmez.
@@ -84,7 +84,7 @@ Kaynak metin zaten hedef dildeyse otomatik olarak alternatif dile çevrilir: Tü
 | `deeplApiKey` | | DeepL API anahtarı (ücretsiz plan: ayda 500 bin karakter) |
 | `onlineTimeoutMs` | `3500` | Bu süre aşılırsa yerel modele geçilir |
 | `onlineRetryAfterSeconds` | `30` | Ağ hatasından sonra çevrimiçinin yeniden deneneceği süre |
-| `offlineIdleUnloadSeconds` | `180` | Yerel model bu süre kullanılmazsa bellekten atılır (0 = hiç) |
+| `offlineIdleUnloadSeconds` | `60` | Yerel model bu süre kullanılmazsa bellekten atılır (0 = hiç) |
 | `historyLimit` | `100` | Geçmişte tutulacak çeviri sayısı (0 = kapalı) |
 | `port` | `47321` | Daemon portu (yalnız 127.0.0.1) |
 | `popupCommand` | | Popup binary'si (boşsa kurulu konum kullanılır) |

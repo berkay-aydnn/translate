@@ -49,6 +49,8 @@ typedef HistoryItem = ({
   String translation,
   String from,
   String to,
+  DateTime? time,
+  String engine,
 });
 typedef LanguagePack = ({
   String id,
@@ -83,6 +85,8 @@ List<HistoryItem> readHistory(Json json) => [
       translation: item['translation'] as String,
       from: item['from'] as String,
       to: item['to'] as String,
+      time: DateTime.tryParse(item['time'] as String? ?? '')?.toLocal(),
+      engine: item['engine'] as String? ?? 'online',
     ),
 ];
 

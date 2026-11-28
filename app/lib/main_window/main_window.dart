@@ -4,12 +4,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../api/daemon_client.dart';
-import '../languages.dart';
+import '../ui/theme.dart';
+import '../ui/widgets.dart';
 import 'settings.dart';
 
 class MainWindow extends StatefulWidget {
-  const MainWindow({super.key, required this.api});
+  const MainWindow({super.key, required this.api, this.initialTab = 0});
   final DaemonClient api;
+
+  /// --tab=<çevir|geçmiş|paketler|eklentiler|ayarlar> ile açılış sekmesi.
+  final int initialTab;
 
   @override
   State<MainWindow> createState() => _MainWindowState();
@@ -47,8 +51,11 @@ class _MainWindowState extends State<MainWindow> {
   @override
   void initState() {
     super.initState();
+    _tab = widget.initialTab;
     _loadConfig();
+    _loadStatus();
     _connect();
+    if (_tab != 0) _loadTab(_tab);
   }
 
   void _connect() {
@@ -283,91 +290,145 @@ class _MainWindowState extends State<MainWindow> {
     }
   }
 
+  void _swapLanguages() {
+    final result = _translation;
+    final target = _target ?? _config?.targetLanguage;
+    setState(() {
+      if (result != null) {
+        _text.text = result.translation;
+        _source = result.to;
+        _target = result.from;
+        _translation = null;
+      } else if (_source != 'auto' && target != null) {
+        final from = _source;
+        _source = target;
+        _target = from;
+      }
+    });
+    if (result != null) _translate();
+  }
+
   Widget _translatePage() {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final target = _target ?? _config?.targetLanguage;
     final result = _translation;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: 16,
-          crossAxisAlignment: WrapCrossAlignment.center,
+        const PageHeader(title: 'Çevir', subtitle: 'Metni yazın ya da yapıştırın. Ctrl+Enter ile çevirin.'),
+        Row(
           children: [
-            DropdownButton<String>(
-              value: _source,
-              items: languageItems(_source, auto: true),
-              onChanged: (value) => setState(() => _source = value!),
+            LanguageButton(value: _source, auto: true, onChanged: (v) => setState(() => _source = v)),
+            const SizedBox(width: 6),
+            IconButton(
+              tooltip: 'Dilleri değiştir',
+              onPressed: _translating || (_source == 'auto' && result == null) ? null : _swapLanguages,
+              icon: const Icon(Icons.swap_horiz),
             ),
-            const Icon(Icons.arrow_forward),
-            DropdownButton<String>(
-              value: target,
-              hint: const Text('Varsayılan hedef dil'),
-              items: languageItems(target),
-              onChanged: (value) => setState(() => _target = value),
-            ),
-            FilledButton(
+            const SizedBox(width: 6),
+            LanguageButton(value: target, onChanged: (v) => setState(() => _target = v)),
+            const Spacer(),
+            FilledButton.icon(
               onPressed: _translating ? null : _translate,
-              child: const Text('Çevir'),
+              icon: _translating
+                  ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: scheme.onPrimary))
+                  : const Icon(Icons.translate, size: 18),
+              label: const Text('Çevir'),
             ),
           ],
         ),
-        const SizedBox(height: 10),
-        if (_translating) const LinearProgressIndicator(),
+        const SizedBox(height: 14),
         Expanded(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(
-                child: TextField(
-                  controller: _text,
-                  expands: true,
-                  minLines: null,
-                  maxLines: null,
-                  textAlignVertical: TextAlignVertical.top,
-                  decoration: const InputDecoration(
-                    labelText: 'Kaynak metin',
-                    alignLabelWithHint: true,
-                    border: OutlineInputBorder(),
+                child: Card(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _text,
+                          expands: true,
+                          minLines: null,
+                          maxLines: null,
+                          onChanged: (_) => setState(() {}),
+                          textAlignVertical: TextAlignVertical.top,
+                          style: const TextStyle(fontSize: 17, height: 1.45),
+                          decoration: const InputDecoration(
+                            hintText: 'Çevrilecek metin',
+                            filled: false,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            contentPadding: EdgeInsets.fromLTRB(18, 16, 18, 8),
+                          ),
+                        ),
+                      ),
+                      _panelFooter([
+                        Text('${_text.text.characters.length} karakter', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                        const Spacer(),
+                        IconButton(
+                          tooltip: 'Temizle',
+                          onPressed: _text.text.isEmpty
+                              ? null
+                              : () => setState(() {
+                                  _text.clear();
+                                  _translation = null;
+                                }),
+                          icon: const Icon(Icons.close, size: 18),
+                        ),
+                      ]),
+                    ],
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 14),
               Expanded(
                 child: Card(
-                  margin: EdgeInsets.zero,
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                result == null
-                                    ? 'Çeviri'
-                                    : '${result.from.toUpperCase()} → ${result.to.toUpperCase()}',
+                  color: scheme.surfaceContainer,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: result == null
+                            ? Padding(
+                                padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+                                child: Text(
+                                  _translating ? 'Çevriliyor…' : 'Çeviri burada görünecek',
+                                  style: TextStyle(fontSize: 17, color: scheme.onSurfaceVariant),
+                                ),
+                              )
+                            : SingleChildScrollView(
+                                padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    SelectableText(result.translation, style: const TextStyle(fontSize: 17, height: 1.45)),
+                                    if (result.dictionary.isNotEmpty) DictionaryView(groups: result.dictionary),
+                                  ],
+                                ),
                               ),
-                            ),
-                            IconButton(
-                              tooltip: 'Kopyala',
-                              onPressed: result == null
-                                  ? null
-                                  : () => _copy(result.translation),
-                              icon: const Icon(Icons.copy),
-                            ),
-                          ],
-                        ),
-                        Expanded(
-                          child: SingleChildScrollView(
-                            child: SelectableText(
-                              result?.translation ?? '',
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
+                      ),
+                      _panelFooter([
+                        if (result != null) ...[
+                          EngineBadge(online: result.engine == 'online', reason: result.fallbackReason),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${languageName(result.from)} → ${languageName(result.to)}',
+                            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
                           ),
+                        ],
+                        const Spacer(),
+                        IconButton(
+                          tooltip: 'Kopyala',
+                          onPressed: result == null ? null : () => _copy(result.translation),
+                          icon: const Icon(Icons.content_copy_outlined, size: 18),
                         ),
-                      ],
-                    ),
+                      ]),
+                    ],
                   ),
                 ),
               ),
@@ -378,186 +439,387 @@ class _MainWindowState extends State<MainWindow> {
     );
   }
 
+  Widget _panelFooter(List<Widget> children) => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 0, 6, 6),
+    child: SizedBox(height: 40, child: Row(children: children)),
+  );
+
   Widget _historyPage() => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      TextButton.icon(
-        onPressed: _clearing || _history.isEmpty ? null : _clearHistory,
-        icon: const Icon(Icons.delete_outline),
-        label: const Text('Geçmişi temizle'),
+      PageHeader(
+        title: 'Geçmiş',
+        subtitle: 'Son çeviriler. Tıklayınca çeviri panoya kopyalanır.',
+        actions: [
+          OutlinedButton.icon(
+            onPressed: _clearing || _history.isEmpty ? null : _clearHistory,
+            icon: const Icon(Icons.delete_outline, size: 18),
+            label: const Text('Temizle'),
+          ),
+        ],
       ),
       Expanded(
         child: _history.isEmpty
-            ? const Center(child: Text('Çeviri geçmişi boş.'))
-            : ListView.builder(
+            ? const EmptyState(icon: Icons.history, title: 'Henüz çeviri yok', message: 'Seçtiğiniz metinler çevrildikçe burada listelenir.')
+            : ListView.separated(
                 itemCount: _history.length,
-                itemBuilder: (context, index) {
-                  final item = _history[index];
-                  return ListTile(
-                    title: Text(
-                      item.translation,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      '${item.from.toUpperCase()} → ${item.to.toUpperCase()} · ${item.text}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.copy),
-                    onTap: () => _copy(item.translation),
-                  );
-                },
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) => _historyTile(_history[index]),
               ),
       ),
     ],
   );
 
-  String _packName(LanguagePack pack) =>
-      '${languages[pack.from] ?? pack.from} → ${languages[pack.to] ?? pack.to}';
+  Widget _historyTile(HistoryItem item) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _copy(item.translation),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(item.translation, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                    const SizedBox(height: 4),
+                    Text(item.text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        _tag('${item.from.toUpperCase()} → ${item.to.toUpperCase()}'),
+                        if (item.engine == 'offline') ...[const SizedBox(width: 6), _tag('yerel model', color: AppTheme.offline)],
+                        const SizedBox(width: 8),
+                        Text(relativeTime(item.time), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.content_copy_outlined, size: 18, color: scheme.onSurfaceVariant),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tag(String text, {Color? color}) {
+    final scheme = Theme.of(context).colorScheme;
+    final c = color ?? scheme.onSurfaceVariant;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(color: c.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+      child: Text(text, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c)),
+    );
+  }
+
+  String _packName(LanguagePack pack) => '${languageName(pack.from)} → ${languageName(pack.to)}';
+
+  String _size(num? bytes) => bytes == null ? '' : '${(bytes / 1000000).toStringAsFixed(0)} MB';
 
   Widget _packsPage() {
+    final scheme = Theme.of(context).colorScheme;
     final query = _search.text.trim().toLowerCase().replaceAll('i̇', 'i');
     final installed = _installed.map((pack) => pack.id).toSet();
+    final catalog = [
+      for (final pack in _catalog ?? <LanguagePack>[])
+        if (!installed.contains(pack.id) &&
+            '${pack.id} ${_packName(pack)}'.toLowerCase().replaceAll('i̇', 'i').contains(query))
+          pack,
+    ]..sort((a, b) => compareTr(_packName(a), _packName(b)));
     return ListView(
       children: [
-        Text('Kurulu paketler', style: Theme.of(context).textTheme.titleLarge),
-        if (_installed.isEmpty)
-          const ListTile(title: Text('Kurulu dil paketi yok.')),
-        for (final pack in _installed)
-          ListTile(
-            title: Text(_packName(pack)),
-            subtitle: Text('Sürüm ${pack.version}'),
-            trailing: TextButton(
-              onPressed: _packActions.contains(pack.id)
-                  ? null
-                  : () => _changePack(pack, install: false),
-              child: const Text('Kaldır'),
+        const PageHeader(
+          title: 'Dil paketleri',
+          subtitle: 'İnternet yokken kullanılan yerel modeller (Mozilla). Her yön ayrı pakettir.',
+        ),
+        const SectionLabel('Kurulu'),
+        if (_installed.isEmpty && _progress.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text('Kurulu paket yok. İnternetsiz çeviri için aşağıdan en az bir paket kurun.', style: TextStyle(color: scheme.onSurfaceVariant)),
+            ),
+          )
+        else
+          Card(
+            child: Column(
+              children: [
+                for (final (i, pack) in _installed.indexed) ...[
+                  if (i > 0) const Divider(indent: 16, endIndent: 16),
+                  ListTile(
+                    leading: _packIcon(true),
+                    title: Text(_packName(pack), style: const TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: Text('Sürüm ${pack.version}'),
+                    trailing: TextButton(
+                      onPressed: _packActions.contains(pack.id) ? null : () => _changePack(pack, install: false),
+                      style: TextButton.styleFrom(foregroundColor: scheme.error),
+                      child: const Text('Kaldır'),
+                    ),
+                  ),
+                ],
+                for (final progress in _progress.values)
+                  ListTile(
+                    leading: _packIcon(false),
+                    title: Text('${progress.id} indiriliyor'),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: LinearProgressIndicator(
+                        borderRadius: BorderRadius.circular(2),
+                        backgroundColor: scheme.surfaceContainerHighest,
+                        value: progress.total != null && progress.total! > 0 ? (progress.received / progress.total!).clamp(0.0, 1.0) : null,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
-        for (final progress in _progress.values)
-          ListTile(
-            title: Text('${progress.id} indiriliyor'),
-            subtitle: LinearProgressIndicator(
-              value: progress.total != null && progress.total! > 0
-                  ? (progress.received / progress.total!).clamp(0.0, 1.0)
-                  : null,
-            ),
-          ),
-        const Divider(),
+        const SectionLabel('Katalog'),
         Row(
           children: [
             Expanded(
-              child: Text(
-                'Katalog',
-                style: Theme.of(context).textTheme.titleLarge,
+              child: TextField(
+                controller: _search,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(hintText: 'Dil ara (ör. Almanca, de-en)', prefixIcon: Icon(Icons.search, size: 20)),
               ),
             ),
+            const SizedBox(width: 8),
             IconButton(
               tooltip: 'Kataloğu yenile',
-              onPressed: _loadingCatalog
-                  ? null
-                  : () => _loadCatalog(refresh: true),
+              onPressed: _loadingCatalog ? null : () => _loadCatalog(refresh: true),
               icon: const Icon(Icons.refresh),
             ),
           ],
         ),
-        TextField(
-          controller: _search,
-          onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(
-            labelText: 'Dil paketi ara',
-            prefixIcon: Icon(Icons.search),
-          ),
-        ),
+        const SizedBox(height: 10),
         if (_loadingCatalog) const LinearProgressIndicator(),
         if (_catalogError case final error?)
-          ListTile(
-            title: Text(error),
-            subtitle: const Text(
-              'Kataloğu açmak için internet bağlantısı gerekir.',
-            ),
-          ),
-        for (final pack in _catalog ?? <LanguagePack>[])
-          if ('${pack.id} ${_packName(pack)}'
-              .toLowerCase()
-              .replaceAll('i̇', 'i')
-              .contains(query))
-            ListTile(
-              title: Text(_packName(pack)),
-              subtitle: Text(
-                [
-                  if (pack.size case final size?)
-                    '${(size / 1000000).toStringAsFixed(1)} MB',
-                  if (pack.experimental) 'deneysel',
-                ].join(' · '),
-              ),
-              trailing: installed.contains(pack.id)
-                  ? const Text('Kurulu')
-                  : TextButton(
-                      onPressed:
-                          _packActions.contains(pack.id) ||
-                              _progress.containsKey(pack.id)
-                          ? null
-                          : () => _changePack(pack, install: true),
+          EmptyState(icon: Icons.cloud_off_outlined, title: 'Katalog alınamadı', message: '$error\nKatalog için internet bağlantısı gerekir.'),
+        if (_catalog != null && catalog.isEmpty && _catalogError == null)
+          const EmptyState(icon: Icons.search_off, title: 'Eşleşen paket yok'),
+        if (catalog.isNotEmpty)
+          Card(
+            child: Column(
+              children: [
+                for (final (i, pack) in catalog.indexed) ...[
+                  if (i > 0) const Divider(indent: 16, endIndent: 16),
+                  ListTile(
+                    dense: true,
+                    title: Text(_packName(pack), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+                    subtitle: Text([_size(pack.size), 'v${pack.version}', if (pack.experimental) 'deneysel'].join(' · ')),
+                    trailing: FilledButton.tonal(
+                      onPressed: _packActions.contains(pack.id) || _progress.containsKey(pack.id) ? null : () => _changePack(pack, install: true),
                       child: const Text('Kur'),
                     ),
+                  ),
+                ],
+              ],
             ),
+          ),
+        const SizedBox(height: 16),
       ],
     );
   }
 
-  Widget _pluginsPage() => ListView(
-    children: [
-      const Padding(
-        padding: EdgeInsets.only(bottom: 12),
-        child: Text('Kapalı eklentiler hiç yüklenmez, kaynak kullanmaz.'),
-      ),
-      for (final plugin in _plugins) ...[
-        SwitchListTile(
-          title: Text(
-            const {
-                  'dictionary': 'Sözlük',
-                  'tray': 'Sistem tepsisi',
-                  'ocr': 'Ekrandan çeviri',
-                }[plugin.name] ??
-                plugin.name,
+  Widget _packIcon(bool done) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(color: (done ? AppTheme.online : scheme.primary).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+      child: Icon(done ? Icons.offline_pin_outlined : Icons.downloading, size: 20, color: done ? AppTheme.online : scheme.primary),
+    );
+  }
+
+  static const _pluginMeta = {
+    'dictionary': ('Sözlük modu', Icons.menu_book_outlined),
+    'tray': ('Sistem tepsisi', Icons.widgets_outlined),
+    'ocr': ('Ekrandan çeviri (OCR)', Icons.crop_free),
+  };
+
+  Widget _pluginsPage() {
+    final scheme = Theme.of(context).colorScheme;
+    return ListView(
+      children: [
+        const PageHeader(title: 'Eklentiler', subtitle: 'İsteğe bağlı özellikler. Kapalı eklentiler hiç yüklenmez ve kaynak kullanmaz.'),
+        for (final plugin in _plugins) ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: plugin.enabled ? scheme.primary.withValues(alpha: 0.14) : scheme.surfaceContainer,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(_pluginMeta[plugin.name]?.$2 ?? Icons.extension_outlined, size: 21, color: plugin.enabled ? scheme.primary : scheme.onSurfaceVariant),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(_pluginMeta[plugin.name]?.$1 ?? plugin.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 2),
+                            Text(plugin.description, style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+                          ],
+                        ),
+                      ),
+                      Switch(
+                        value: plugin.enabled,
+                        onChanged: _pluginActions.contains(plugin.name) ? null : (value) => _changePlugin(plugin, {'enabled': value}),
+                      ),
+                    ],
+                  ),
+                  if (plugin.name == 'ocr' && plugin.enabled) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const SizedBox(width: 54),
+                        Expanded(
+                          child: TextField(
+                            controller: _ocrLanguages,
+                            decoration: const InputDecoration(labelText: 'Tanınacak diller (Tesseract)', hintText: 'eng+tur'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: _pluginActions.contains(plugin.name) ? null : () => _changePlugin(plugin, {'languages': _ocrLanguages.text.trim()}),
+                          child: const Text('Kaydet'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
-          subtitle: Text(plugin.description),
-          value: plugin.enabled,
-          onChanged: _pluginActions.contains(plugin.name)
-              ? null
-              : (value) => _changePlugin(plugin, {'enabled': value}),
-        ),
-        if (plugin.name == 'ocr')
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+
+  static const _destinations = [
+    ('Çevir', Icons.translate),
+    ('Geçmiş', Icons.history),
+    ('Dil paketleri', Icons.download_for_offline_outlined),
+    ('Eklentiler', Icons.extension_outlined),
+    ('Ayarlar', Icons.tune),
+  ];
+
+  Widget _sidebar() {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final status = _status;
+    return Container(
+      width: 212,
+      color: scheme.surfaceContainerLow,
+      padding: const EdgeInsets.fromLTRB(12, 18, 12, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 22),
             child: Row(
               children: [
-                Expanded(
-                  child: TextField(
-                    controller: _ocrLanguages,
-                    decoration: const InputDecoration(
-                      labelText: 'OCR dilleri',
-                      hintText: 'eng+tur',
-                    ),
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(colors: [scheme.primary, Color.lerp(scheme.primary, scheme.tertiary, 0.6)!]),
+                    borderRadius: BorderRadius.circular(9),
                   ),
+                  child: Icon(Icons.translate, size: 18, color: scheme.onPrimary),
                 ),
-                const SizedBox(width: 8),
-                TextButton(
-                  onPressed: _pluginActions.contains(plugin.name)
-                      ? null
-                      : () => _changePlugin(plugin, {
-                          'languages': _ocrLanguages.text.trim(),
-                        }),
-                  child: const Text('Kaydet'),
+                const SizedBox(width: 10),
+                Text('Çeviri', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              ],
+            ),
+          ),
+          for (final (i, (label, icon)) in _destinations.indexed) _navItem(i, label, icon),
+          const Spacer(),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: scheme.surfaceContainer, borderRadius: BorderRadius.circular(12)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: _config == null ? scheme.error : AppTheme.online,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(_config == null ? 'Daemon bağlı değil' : 'Arka planda çalışıyor', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  [
+                    if (_config case final c?) 'Motor: ${const {'auto': 'Otomatik', 'online': 'Yalnız çevrimiçi', 'offline': 'Yalnız çevrimdışı'}[c.engine] ?? c.engine}',
+                    if (status != null) '${status.memoryMB} MB bellek',
+                  ].join('\n'),
+                  style: TextStyle(fontSize: 11.5, height: 1.4, color: scheme.onSurfaceVariant),
                 ),
               ],
             ),
           ),
-      ],
-    ],
-  );
+        ],
+      ),
+    );
+  }
+
+  Widget _navItem(int index, String label, IconData icon) {
+    final scheme = Theme.of(context).colorScheme;
+    final selected = _tab == index;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Material(
+        color: selected ? scheme.primary.withValues(alpha: 0.12) : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () {
+            setState(() => _tab = index);
+            _loadTab(index);
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Icon(icon, size: 20, color: selected ? scheme.primary : scheme.onSurfaceVariant),
+                const SizedBox(width: 12),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: selected ? scheme.primary : scheme.onSurface,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => CallbackShortcuts(
@@ -572,60 +834,30 @@ class _MainWindowState extends State<MainWindow> {
         body: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            NavigationRail(
-              selectedIndex: _tab,
-              labelType: NavigationRailLabelType.all,
-              onDestinationSelected: (tab) {
-                setState(() => _tab = tab);
-                _loadTab(tab);
-              },
-              destinations: const [
-                NavigationRailDestination(
-                  icon: Icon(Icons.translate),
-                  label: Text('Çevir'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.history),
-                  label: Text('Geçmiş'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.download),
-                  label: Text('Dil paketleri'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.extension_outlined),
-                  label: Text('Eklentiler'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.settings_outlined),
-                  label: Text('Ayarlar'),
-                ),
-              ],
-            ),
+            _sidebar(),
             const VerticalDivider(width: 1),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(28, 24, 28, 20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (_errors[_tab] case final message?)
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              message,
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                            ),
-                          ),
-                          if (_tab != 0)
-                            TextButton(
-                              onPressed: () => _loadTab(_tab),
-                              child: const Text('Yeniden dene'),
-                            ),
-                        ],
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 14),
+                        padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.errorContainer.withValues(alpha: 0.6),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.error_outline, size: 18, color: Theme.of(context).colorScheme.onErrorContainer),
+                            const SizedBox(width: 10),
+                            Expanded(child: Text(message, style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer))),
+                            TextButton(onPressed: () => _loadTab(_tab == 0 ? 4 : _tab), child: const Text('Yeniden dene')),
+                          ],
+                        ),
                       ),
                     Expanded(
                       child: switch (_tab) {

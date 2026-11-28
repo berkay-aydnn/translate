@@ -1,3 +1,4 @@
+import { lightFetch } from '../http-client.js';
 import { AppError } from '../errors.js';
 
 /**
@@ -6,7 +7,7 @@ import { AppError } from '../errors.js';
  */
 const TARGET_MAP = { en: 'EN-US', pt: 'PT-BR', zh: 'ZH-HANS' };
 
-export async function deeplTranslate({ text, from = 'auto', to, apiKey, timeoutMs = 3500, fetchImpl = fetch }) {
+export async function deeplTranslate({ text, from = 'auto', to, apiKey, timeoutMs = 3500, fetchImpl = lightFetch }) {
   if (!apiKey) throw new AppError('DeepL API anahtarı ayarlanmamış', { status: 400, code: 'no_api_key' });
 
   const host = apiKey.endsWith(':fx') ? 'api-free.deepl.com' : 'api.deepl.com';

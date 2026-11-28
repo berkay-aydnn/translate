@@ -78,7 +78,8 @@ case ":$PATH:" in *":$BIN:"*) ;; *) warn "$BIN PATH içinde değil; kısayol yin
 # --- 3. systemd kullanıcı servisi ---------------------------------------------
 say "systemd kullanıcı servisi kuruluyor"
 mkdir -p "$UNIT_DIR"
-cat > "$UNIT_DIR/translate.service" <<EOF
+UNIT_TMP="$(mktemp)"
+cat > "$UNIT_TMP" <<EOF
 [Unit]
 Description=Çeviri daemon'u (çevrimiçi/çevrimdışı)
 Documentation=file://$REPO/README.md
@@ -86,7 +87,8 @@ After=graphical-session.target
 PartOf=graphical-session.target
 
 [Service]
-ExecStart=$NODE $DATA/daemon/bin/translate-cli.js daemon
+# --jitless: bkz. daemon/bin/translate-cli.js DAEMON_NODE_ARGS
+ExecStart=$NODE --jitless $DATA/daemon/bin/translate-cli.js daemon
 Restart=on-failure
 RestartSec=2
 Nice=5
@@ -94,16 +96,27 @@ Nice=5
 [Install]
 WantedBy=graphical-session.target
 EOF
-# Not: systemctl çağrıları engellemesiz (--no-block) ve zaman aşımlıdır; kullanıcı oturumunun
-# systemd iş kuyruğunu asla bekletmemeli. Systemd dışında (CLI'ın) başlattığı daemon varsa önce durdurulur.
-timeout 20 systemctl --user daemon-reload
-if ! systemctl --user is-active --quiet translate.service; then
-  "$BIN/translate-cli" stop >/dev/null 2>&1 || true
+# Not: Bu oturumda `daemon-reload` (ve onu kendiliğinden yapan `enable`) sonrasında systemd kullanıcı
+# iş kuyruğunun takılabildiği görüldü. Bu yüzden yeniden yükleme yalnızca servis dosyası değiştiyse,
+# `enable` yalnızca gerekiyorsa çalışır; tüm çağrılar engellemesiz (--no-block) ve zaman aşımlıdır.
+if ! cmp -s "$UNIT_TMP" "$UNIT_DIR/translate.service"; then
+  mv "$UNIT_TMP" "$UNIT_DIR/translate.service"
+  timeout 20 systemctl --user daemon-reload
+else
+  rm -f "$UNIT_TMP"
 fi
-timeout 20 systemctl --user enable translate.service
+if ! systemctl --user is-active --quiet translate.service; then
+  "$BIN/translate-cli" stop >/dev/null 2>&1 || true   # systemd dışında (CLI'ın) başlattığı daemon varsa
+fi
+systemctl --user is-enabled --quiet translate.service || timeout 20 systemctl --user enable translate.service
 timeout 20 systemctl --user restart --no-block translate.service
-for _ in $(seq 1 50); do systemctl --user is-active --quiet translate.service && "$BIN/translate-cli" status >/dev/null 2>&1 && break; sleep 0.2; done
-systemctl --user is-active --quiet translate.service || die "Daemon başlamadı: journalctl --user -u translate -n 50"
+for _ in $(seq 1 75); do systemctl --user is-active --quiet translate.service && "$BIN/translate-cli" status >/dev/null 2>&1 && break; sleep 0.2; done
+if systemctl --user list-jobs --no-legend 2>/dev/null | grep -q 'translate.service'; then
+  warn "systemd kullanıcı iş kuyruğu ilerlemiyor (servis başlatma işi bekliyor)."
+  warn "Çözmek için: systemctl --user daemon-reexec  (çalışan uygulamaları kapatmaz)"
+elif ! systemctl --user is-active --quiet translate.service; then
+  die "Daemon başlamadı: journalctl --user -u translate -n 50"
+fi
 
 # --- 4. Kısayol ---------------------------------------------------------------
 mkdir -p "$APPS"
@@ -183,6 +196,8 @@ if [[ "$DESKTOP" == *KDE* ]] && command -v kwriteconfig6 >/dev/null; then
   kwriteconfig6 --file kwinrulesrc --group "$RULE" --key skiptaskbarrule 2
   kwriteconfig6 --file kwinrulesrc --group "$RULE" --key skipswitcher true
   kwriteconfig6 --file kwinrulesrc --group "$RULE" --key skipswitcherrule 2
+  kwriteconfig6 --file kwinrulesrc --group "$RULE" --key noborder true      # başlık çubuğu yok
+  kwriteconfig6 --file kwinrulesrc --group "$RULE" --key noborderrule 2
   # Plasma 6.x yeni biçim: [General] Order=a,b  ·  eski biçim: rules=a,b + count=N
   ORDER="$(kreadconfig6 --file kwinrulesrc --group General --key Order)"
   RULES="$(kreadconfig6 --file kwinrulesrc --group General --key rules)"

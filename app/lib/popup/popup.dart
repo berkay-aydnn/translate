@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../api/daemon_client.dart';
-import '../languages.dart';
+import '../ui/widgets.dart';
 
 class TranslationPopup extends StatefulWidget {
   const TranslationPopup({super.key, required this.api, required this.initial});
@@ -143,180 +143,175 @@ class _TranslationPopupState extends State<TranslationPopup> {
   Widget build(BuildContext context) {
     final result = _result;
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final sourceLang = result?.from;
+
     return DragToResizeArea(
       child: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.escape): () => exit(0),
+          const SingleActivator(LogicalKeyboardKey.keyC, control: true, shift: true): () {
+            if (result != null && !_busy) _copy();
+          },
         },
         child: Focus(
           autofocus: true,
           child: Scaffold(
-            body: Column(
-              children: [
-                SizedBox(
-                  height: 2,
-                  child: _busy ? const LinearProgressIndicator() : null,
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 4, 0),
-                  child: Row(
-                    children: [
-                      Text(
-                        result == null
-                            ? 'Çeviri'
-                            : '${result.from.toUpperCase()} → ${result.to.toUpperCase()}',
-                      ),
-                      const SizedBox(width: 8),
-                      if (result != null)
-                        Tooltip(
-                          message: result.fallbackReason == null
-                              ? 'Çeviri motoru'
-                              : 'Çevrimiçi çeviri başarısız oldu, yerel model kullanıldı.',
-                          child: Chip(
-                            label: Text(
-                              result.engine == 'online'
-                                  ? 'Çevrimiçi'
-                                  : 'Çevrimdışı',
+            backgroundColor: scheme.surfaceContainerLow,
+            body: DecoratedBox(
+              // Çerçevesiz pencerenin kenarı: arka plandan ayrışsın.
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(border: Border.all(color: scheme.outlineVariant)),
+              child: Column(
+                children: [
+                  // Başlık: sürükleyerek taşınır.
+                  DragToMoveArea(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 8, 6, 4),
+                      child: Row(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: Text(
+                              sourceLang == null ? 'Çeviri' : languageName(sourceLang),
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant),
                             ),
+                          ),
+                          IconButton(
+                            tooltip: 'Yönü değiştir',
+                            onPressed: result == null || _busy ? null : _swap,
+                            icon: const Icon(Icons.swap_horiz, size: 18),
                             visualDensity: VisualDensity.compact,
                           ),
-                        ),
-                      const Spacer(),
-                      IconButton(
-                        tooltip: 'Kapat',
-                        onPressed: () => exit(0),
-                        icon: const Icon(Icons.close),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    children: [
-                      if (_error case final error?) ...[
-                        Text(
-                          errorText(error),
-                          style: TextStyle(color: theme.colorScheme.error),
-                        ),
-                        if (error is DaemonException &&
-                            error.code == 'disconnected')
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton(
-                              onPressed: _busy
-                                  ? null
-                                  : () {
-                                      unawaited(_loadPlugins());
-                                      _translate(_retry);
-                                    },
-                              child: const Text('Yeniden dene'),
-                            ),
-                          ),
-                      ],
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: () =>
-                              setState(() => _expanded = !_expanded),
-                          icon: Icon(
-                            _expanded ? Icons.expand_less : Icons.expand_more,
-                          ),
-                          label: const Text('Kaynak metin'),
-                        ),
-                      ),
-                      if (_expanded)
-                        CallbackShortcuts(
-                          bindings: {
-                            const SingleActivator(
-                              LogicalKeyboardKey.enter,
-                            ): () {
-                              if (!_busy) _submit();
-                            },
-                          },
-                          child: TextField(
-                            controller: _source,
+                          LanguageButton(
+                            value: _target,
+                            dense: true,
                             enabled: !_busy,
-                            keyboardType: TextInputType.multiline,
-                            maxLines: 4,
-                            minLines: 1,
-                            decoration: const InputDecoration(
-                              border: OutlineInputBorder(),
-                              helperText: 'Enter ile çevir, Shift+Enter ile yeni satır ekle',
-                            ),
+                            onChanged: (value) => _submit(to: value),
                           ),
-                        ),
-                      if (result != null) ...[
-                        SelectableText(
-                          result.translation,
-                          style: theme.textTheme.headlineSmall,
-                        ),
-                        for (final group in result.dictionary) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            const {
-                                  'noun': 'isim',
-                                  'verb': 'fiil',
-                                  'adjective': 'sıfat',
-                                  'adverb': 'zarf',
-                                }[group.pos] ??
-                                group.pos,
-                            style: theme.textTheme.titleSmall,
+                          const Spacer(),
+                          if (result != null) EngineBadge(online: result.engine == 'online', reason: result.fallbackReason),
+                          const SizedBox(width: 4),
+                          IconButton(
+                            tooltip: 'Kapat (Esc)',
+                            onPressed: () => exit(0),
+                            icon: const Icon(Icons.close, size: 18),
+                            visualDensity: VisualDensity.compact,
                           ),
-                          for (final term in group.terms)
-                            Text.rich(
-                              TextSpan(
-                                children: [
-                                  TextSpan(text: term.word),
-                                  if (term.synonyms.isNotEmpty)
-                                    TextSpan(
-                                      text: '  ${term.synonyms.join(', ')}',
-                                      style: TextStyle(
-                                        color:
-                                            theme.colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: 2, child: _busy ? const LinearProgressIndicator() : null),
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+                      children: [
+                        if (_error case final error?) _errorBox(error, scheme),
+                        _sourceView(theme),
+                        if (result != null) ...[
+                          const SizedBox(height: 10),
+                          SelectableText(
+                            result.translation,
+                            style: theme.textTheme.titleLarge?.copyWith(fontSize: 19, height: 1.4, fontWeight: FontWeight.w500),
+                          ),
+                          if (result.dictionary.isNotEmpty) DictionaryView(groups: result.dictionary),
                         ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Wrap(
-                    spacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      TextButton(
-                        onPressed: result == null || _busy ? null : _copy,
-                        child: Text(_copied ? 'Kopyalandı' : 'Kopyala'),
-                      ),
-                      DropdownButton<String>(
-                        value: _target,
-                        hint: const Text('Hedef dil'),
-                        items: languageItems(_target),
-                        onChanged: _busy ? null : (value) => _submit(to: value),
-                      ),
-                      TextButton(
-                        onPressed: result == null || _busy ? null : _swap,
-                        child: const Text('⇄ Değiştir'),
-                      ),
-                      if (_ocrEnabled)
-                        TextButton(
-                          onPressed: _busy ? null : () => _translate(_ocr),
-                          child: const Text('Ekrandan çevir'),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(8, 6, 12, 8),
+                    decoration: BoxDecoration(border: Border(top: BorderSide(color: scheme.outlineVariant))),
+                    child: Row(
+                      children: [
+                        TextButton.icon(
+                          onPressed: result == null || _busy ? null : _copy,
+                          icon: Icon(_copied ? Icons.check : Icons.content_copy_outlined, size: 17),
+                          label: Text(_copied ? 'Kopyalandı' : 'Kopyala'),
                         ),
-                    ],
+                        if (_ocrEnabled)
+                          TextButton.icon(
+                            onPressed: _busy ? null : () => _translate(_ocr),
+                            icon: const Icon(Icons.crop_free, size: 17),
+                            label: const Text('Ekrandan'),
+                          ),
+                        const Spacer(),
+                        Text('Esc ile kapat', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
   }
+
+  /// Kaynak metin: varsayılan olarak iki satırlık silik özet; tıklanınca düzenlenebilir alana dönüşür.
+  Widget _sourceView(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    if (_expanded) {
+      return CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.enter): () {
+            if (!_busy) _submit();
+          },
+        },
+        child: TextField(
+          controller: _source,
+          enabled: !_busy,
+          autofocus: true,
+          keyboardType: TextInputType.multiline,
+          maxLines: 4,
+          minLines: 1,
+          style: const TextStyle(fontSize: 14),
+          decoration: const InputDecoration(hintText: 'Çevrilecek metin', helperText: 'Enter: çevir · Shift+Enter: yeni satır'),
+        ),
+      );
+    }
+    final text = _source.text;
+    if (text.isEmpty) return const SizedBox.shrink();
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => setState(() => _expanded = true),
+      child: Tooltip(
+        message: 'Düzenlemek için tıklayın',
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Text(
+            text,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, height: 1.4, color: scheme.onSurfaceVariant),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _errorBox(Object error, ColorScheme scheme) => Container(
+    margin: const EdgeInsets.only(bottom: 8),
+    padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+    decoration: BoxDecoration(color: scheme.errorContainer.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(10)),
+    child: Row(
+      children: [
+        Icon(Icons.error_outline, size: 18, color: scheme.onErrorContainer),
+        const SizedBox(width: 8),
+        Expanded(child: Text(errorText(error), style: TextStyle(color: scheme.onErrorContainer, fontSize: 13))),
+        if (error is DaemonException && error.code == 'disconnected')
+          TextButton(
+            onPressed: _busy
+                ? null
+                : () {
+                    unawaited(_loadPlugins());
+                    _translate(_retry);
+                  },
+            child: const Text('Yeniden dene'),
+          ),
+      ],
+    ),
+  );
 }

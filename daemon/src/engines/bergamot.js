@@ -2,6 +2,7 @@ import { fork } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AppError } from '../errors.js';
+import { parsePairId } from '../packs.js';
 
 const CHILD_PATH = fileURLToPath(new URL('./bergamot-child.cjs', import.meta.url));
 
@@ -19,7 +20,7 @@ const MAX_LOADED_MODELS = 2;
  * - Belirli süre kullanılmazsa alt süreç kapatılır → model belleği tamamen işletim sistemine döner.
  */
 export class BergamotEngine {
-  constructor({ idleSeconds = 180 } = {}) {
+  constructor({ idleSeconds = 60 } = {}) {
     this.idleSeconds = idleSeconds;
     this.worker = null;
     this.ready = null;
@@ -91,7 +92,7 @@ export class BergamotEngine {
   /** Paket silindiğinde/güncellendiğinde modelini bellekten düşür. */
   async forget(id) {
     if (!this.loaded.has(id) || !this.worker) return;
-    const [from, to] = id.split('-');
+    const [from, to] = parsePairId(id) ?? [];
     await this._call('freeTranslationModel', { from, to }).catch(() => {});
     this.loaded.delete(id);
   }
@@ -99,7 +100,8 @@ export class BergamotEngine {
   _ensureWorker() {
     if (this.ready) return this.ready;
     // 'advanced' serileştirme ArrayBuffer'ları kopyalayarak taşır (JSON yerine structured clone).
-    const worker = fork(CHILD_PATH, [], { serialization: 'advanced', stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+    // execArgv: [] → daemon `--jitless` çalışsa bile alt süreç JIT ve WebAssembly ile çalışır (Bergamot WASM'dır).
+    const worker = fork(CHILD_PATH, [], { execArgv: [], serialization: 'advanced', stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
     this.worker = worker;
     worker.on('message', ({ id, result, error }) => {
       const p = this.pending.get(id);

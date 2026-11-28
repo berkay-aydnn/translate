@@ -1,3 +1,4 @@
+import { lightFetch, describeNetError } from './http-client.js';
 import { EventEmitter } from 'node:events';
 import { googleTranslate } from './engines/google.js';
 import { deeplTranslate } from './engines/deepl.js';
@@ -19,7 +20,7 @@ const CACHE_SIZE = 200;
  *   offline → yalnız yerel model (internet hiç kullanılmaz)
  */
 export class Translator extends EventEmitter {
-  constructor({ config, packs, bergamot, history, plugins = null, fetchImpl = fetch }) {
+  constructor({ config, packs, bergamot, history, plugins = null, fetchImpl = lightFetch }) {
     super();
     this.config = config;
     this.packs = packs;
@@ -73,7 +74,9 @@ export class Translator extends EventEmitter {
         this.lastOnlineError = null;
       } catch (err) {
         onlineError = err;
-        this.lastOnlineError = err.message;
+        this.lastOnlineError = describeNetError(err);
+        if (!err.message) err.message = this.lastOnlineError;
+        console.warn(`[çevrimiçi] başarısız, yerel modele geçiliyor: ${this.lastOnlineError}`);
         if (mode === 'online') throw err instanceof AppError ? err : new AppError(`Çevrimiçi çeviri başarısız: ${err.message}`, { status: 502, code: 'online_failed' });
         this.onlineDownUntil = Date.now() + cfg.onlineRetryAfterSeconds * 1000;
       }

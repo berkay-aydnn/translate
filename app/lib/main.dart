@@ -7,6 +7,7 @@ import 'package:window_manager/window_manager.dart';
 import 'api/daemon_client.dart';
 import 'main_window/main_window.dart';
 import 'popup/popup.dart';
+import 'ui/theme.dart';
 
 int resolvePort(List<String> args) {
   int? validPort(Object? value) {
@@ -36,6 +37,18 @@ int resolvePort(List<String> args) {
   return 47321;
 }
 
+/// `--tab=ad` → ana pencerenin açılış sekmesi (tepsiden "Ayarlar" gibi doğrudan açmak için).
+int resolveTab(List<String> args) {
+  const tabs = ['cevir', 'gecmis', 'paketler', 'eklentiler', 'ayarlar'];
+  for (final arg in args) {
+    if (arg.startsWith('--tab=')) {
+      final i = tabs.indexOf(arg.substring(6));
+      if (i >= 0) return i;
+    }
+  }
+  return 0;
+}
+
 Future<void> main(List<String> args) async {
   final popup = args.contains('--popup');
   WidgetsFlutterBinding.ensureInitialized();
@@ -63,15 +76,11 @@ Future<void> main(List<String> args) async {
       supportedLocales: const [Locale('tr')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      darkTheme: ThemeData(
-        colorSchemeSeed: Colors.indigo,
-        brightness: Brightness.dark,
-        useMaterial3: true,
-      ),
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
       home: popup
           ? TranslationPopup(api: api, initial: initial!)
-          : MainWindow(api: api),
+          : MainWindow(api: api, initialTab: resolveTab(args)),
     ),
   );
 }

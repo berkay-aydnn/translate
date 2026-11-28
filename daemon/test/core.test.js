@@ -139,3 +139,12 @@ test('paketler: pivot yolu İngilizce üzerinden bulunur', async () => {
   assert.deepEqual(packs.route('de', 'tr').map((p) => p.id), ['de-en', 'en-tr']);
   assert.equal(packs.route('tr', 'de'), null);
 });
+
+test('paket kimliği: yazı sistemi alt etiketli diller ayrıştırılır', async () => {
+  const { parsePairId } = await import('../src/packs.js');
+  assert.deepEqual(parsePairId('en-tr'), ['en', 'tr']);
+  assert.deepEqual(parsePairId('en-zh-Hans'), ['en', 'zh-Hans']);
+  assert.deepEqual(parsePairId('zh-Hant-en'), ['zh-Hant', 'en']);
+  assert.equal(parsePairId('en'), null);
+  assert.equal(parsePairId('../etc'), null);
+});

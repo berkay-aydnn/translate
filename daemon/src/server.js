@@ -55,7 +55,7 @@ export function createServer({ app, port, version }) {
       await app.bergamot.forget(pack.id);
       return { id: pack.id, version: pack.version };
     }],
-    ['DELETE', /^\/v1\/packs\/([a-z]{2,3}-[a-z]{2,3})$/, async (m) => {
+    ['DELETE', /^\/v1\/packs\/([A-Za-z-]{5,20})$/, async (m) => {
       await app.bergamot.forget(m[1]);
       return app.packs.remove(m[1]);
     }],
