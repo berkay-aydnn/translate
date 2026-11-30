@@ -2,7 +2,7 @@
 <component type="desktop-application">
   <id>dev.berkay.translate_app</id>
   <metadata_license>FSFAP</metadata_license>
-  <project_license>MIT AND MPL-2.0</project_license>
+  <project_license>MIT AND MPL-2.0 AND CC-BY-SA-4.0</project_license>
 
   <name>Translate</name>
   <name xml:lang="tr">Çeviri</name>

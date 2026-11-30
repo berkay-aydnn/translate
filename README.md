@@ -1,6 +1,12 @@
 # Çeviri — arka planda çalışan masaüstü çeviri aracı
 
-Bir metni seçin, kısayola basın (varsayılan **Alt+Q**). Çeviri, imlecin yanında açılan küçük bir popup'ta görünür.
+![Çeviri paneli: "light" kelimesinin çevirisi ve sözlük karşılıkları](docs/images/panel.png)
+
+- **Alt+Q:** seçili metni çevirir.
+- **Alt+Shift+Q:** ekranda seçtiğiniz bölgedeki yazıyı okuyup çevirir (görüntü, video, seçilemeyen metin).
+
+Sonuç küçük bir panelde açılır; KDE'de imlecin yanında. Çıktıyı kopyalayabilir, dili değiştirebilir, metni düzenleyebilirsiniz. **Esc** kapatır.
+
 Mozilla'nın Firefox'ta kullandığı yerel modellerle çevrimdışı çalışır. İsterseniz kendi **DeepL** ya da **Google Cloud**
 API anahtarınızı girerek çevrimiçi çeviriyi de açabilirsiniz. Anahtar yoksa hiçbir metin internete gönderilmez.
 
@@ -11,32 +17,8 @@ API anahtarınızı girerek çevrimiçi çeviriyi de açabilirsiniz. Anahtar yok
   Yerel model yalnızca gerektiğinde ayrı bir süreçte yüklenir ve 1 dk kullanılmazsa süreç kapatılıp bellek geri verilir.
   Popup yalnızca açıkken çalışır.
 - **Dil paketleri.** Mozilla kataloğundaki dil çiftlerinden istediğiniz kurulabilir, kendi modelinizi de ekleyebilirsiniz.
-- **Eklentiler.** Sistem tepsisi ve ekrandan çeviri (OCR) isteğe bağlıdır. Varsayılan olarak kapalıdır ve kapalıyken hiç çalışmaz.
+- **Eklentiler.** Sözlük, sistem tepsisi ve ekrandan çeviri (OCR) isteğe bağlıdır. Varsayılan olarak kapalıdır ve kapalıyken hiç çalışmaz.
 - **Sözlük modu** (Eklentiler'den açılır): tek kelimede İngilizce ↔ Türkçe karşılıkları çevrimdışı gösterir. Veri Wiktionary'den (CC BY-SA 4.0, `rust/assets/dictionary/LICENSE.txt`).
-
-## Mimari
-
-```
- kısayol ─► translate-cli popup ─► translate_app --popup (Flutter)
-                     │                      │ HTTP (127.0.0.1)
-                     ▼                      ▼
-              ┌──────────── daemon (translate-cli daemon, Rust) ────────────┐
-              │ seçili metin (wl-paste/xclip) · önbellek · geçmiş           │
-              │ DeepL / Google Cloud ──hata──► engine-worker (alt süreç,    │
-              │ (kendi anahtarınız)            fxtranslate + Bergamot model)│
-              │ plugins.json ─► tray süreci · ocr-cli süreci                │
-              └─────────────────────────────────────────────────────────────┘
-```
-
-Daemon, CLI, çeviri süreci, tepsi ve OCR aynı `translate-cli` ikilisinin alt komutlarıdır.
-
-| Dizin | İçerik |
-|---|---|
-| `rust/` | Daemon ve `translate-cli` |
-| `app/` | Flutter arayüzü: popup + ana pencere (ayarlar, paketler, eklentiler, geçmiş) |
-| `packaging/` | RPM, DEB ve AppImage üretimi |
-| `scripts/` | Kaynak koddan kurulum/kaldırma betikleri |
-| `docs/API.md` | Daemon HTTP API'si (tüm istemciler bunu kullanır) |
 
 ## Gereksinimler
 
@@ -47,10 +29,28 @@ Daemon, CLI, çeviri süreci, tepsi ve OCR aynı `translate-cli` ikilisinin alt 
 
 ## Kurulum (Linux)
 
+1. Paketi edinin ve kurun (aşağıda).
+2. `translate-cli setup` ile servisi ve kısayolları kurun (`sudo` olmadan).
+3. `translate-cli packs install en-tr tr-en` ile dil paketlerini indirin (~45 MB).
+4. Bir metin seçip **Alt+Q**'ya basın.
+5. İsteğe bağlı: `translate-cli open` ile uygulamayı açıp *Eklentiler*'den **Ekrandan çeviri** ve **Sözlük modu**'nu açın.
+
+### Paketi edinme
+
+Hazır paket varsa [Releases](https://github.com/berkay-aydnn/translate/releases) sayfasındadır. Yoksa kendiniz üretin
+(yalnızca `podman` gerekir; ilk seferde birkaç GB indirir). RPM, DEB ve AppImage `dist/` klasöründe oluşur:
+
+```bash
+git clone https://github.com/berkay-aydnn/translate.git && cd translate
+./packaging/build.sh
+cd dist
+```
+
 ### Paketle (RPM / DEB)
 
 ```bash
-sudo dnf install ./translate-*.rpm            # ya da: sudo apt install ./translate_*_amd64.deb
+sudo dnf install ./translate-*.rpm            # paket imzasızdır; reddedilirse: sudo rpm -Uvh --nosignature ./translate-*.rpm
+                                              # ya da: sudo apt install ./translate_*_amd64.deb
 translate-cli setup                           # sudo OLMADAN, kendi kullanıcınızla
 translate-cli packs install en-tr tr-en       # ya da uygulamayı açıp paket kurun
 ```
@@ -77,6 +77,23 @@ git clone https://github.com/berkay-aydnn/translate.git && cd translate
 Betik derler, `translate-cli`'ı `~/.local/lib/translate/` altına koyup `~/.local/bin/translate-cli` bağlantısını oluşturur,
 varsa arayüzü `~/.local/share/translate/app/` altına kopyalar ve `translate-cli setup` çalıştırır.
 Kaldırmak için `./scripts/uninstall-linux.sh` (`PURGE=1` ile ayarlar, geçmiş ve paketler de silinir).
+
+### Ekrandan çeviri için ek paketler
+
+```bash
+sudo dnf install spectacle tesseract tesseract-langpack-eng tesseract-langpack-tur      # Fedora
+sudo apt install kde-spectacle tesseract-ocr tesseract-ocr-eng tesseract-ocr-tur        # Debian / Ubuntu
+```
+
+Spectacle dışındaki masaüstleri ve ayrıntılar: [docs/plugins/ocr.md](docs/plugins/ocr.md).
+
+### Güncelleme ve kaldırma
+
+```bash
+sudo dnf upgrade ./translate-*.rpm && systemctl --user restart translate    # güncelle; `setup` gerekmez
+translate-cli setup --remove && sudo dnf remove translate                   # kaldır; ayarlar ve paketler kalır
+rm -rf ~/.config/translate ~/.local/share/translate                         # isteğe bağlı: ayar, geçmiş ve dil paketleri
+```
 
 ### `translate-cli setup`
 
@@ -210,9 +227,44 @@ Daemon dosya değişikliğini kendisi algılar, yeniden başlatmaya gerek yoktur
 | `tray` | Sistem tepsisinde simge gösterir: seçimi çevir, pencereyi aç, motor seçimi ([ayrıntı](docs/plugins/tray.md)) | Açıkken ayrı küçük bir süreç |
 | `ocr` | Ekranın seçilen bölgesindeki yazıyı tanıyıp çevirir; `tesseract` gerekir ([ayrıntı](docs/plugins/ocr.md)) | Yalnızca kullanıldığı anda |
 
+## Sorun giderme
+
+| Belirti | Çözüm |
+|---|---|
+| Kısayol hiçbir şey yapmıyor | `translate-cli setup` çıktısına bakın; tuş doluysa *Ayarlar → Kısayollar*'dan başka tuş seçin |
+| Sonuç panel yerine bildirimle geliyor | `translate-cli status` ile sürüme bakın (en az 0.3.0); güncellediyseniz `systemctl --user restart translate` |
+| Panel ekranın ortasında açılıyor | KDE'de `translate-cli setup` KWin kuralını ekler; GNOME'da bu beklenen davranıştır |
+| "Tesseract bulunamadı" ya da yazı okunmuyor | Yukarıdaki ek paketleri kurun; *Eklentiler*'den doğru OCR dilini seçin |
+| "Dil paketi kurulu değil" | `translate-cli packs install en-tr tr-en` |
+| Diğer | `journalctl --user -u translate -n 50` |
+
 ## Windows ve macOS
 
 Bu sürüm yalnız Linux'u destekler. Flutter projesinde `windows/` ve `macos/` hedefleri hazırdır; daemon tarafı henüz yoktur.
+
+## Mimari
+
+```
+ kısayol ─► translate-cli popup ─► translate_app --popup (Flutter)
+                     │                      │ HTTP (127.0.0.1)
+                     ▼                      ▼
+              ┌──────────── daemon (translate-cli daemon, Rust) ────────────┐
+              │ seçili metin (wl-paste/xclip) · önbellek · geçmiş           │
+              │ DeepL / Google Cloud ──hata──► engine-worker (alt süreç,    │
+              │ (kendi anahtarınız)            fxtranslate + Bergamot model)│
+              │ plugins.json ─► tray süreci · ocr-cli süreci                │
+              └─────────────────────────────────────────────────────────────┘
+```
+
+Daemon, CLI, çeviri süreci, tepsi ve OCR aynı `translate-cli` ikilisinin alt komutlarıdır.
+
+| Dizin | İçerik |
+|---|---|
+| `rust/` | Daemon ve `translate-cli` |
+| `app/` | Flutter arayüzü: popup + ana pencere (ayarlar, paketler, eklentiler, geçmiş) |
+| `packaging/` | RPM, DEB ve AppImage üretimi |
+| `scripts/` | Kaynak koddan kurulum/kaldırma betikleri |
+| `docs/API.md` | Daemon HTTP API'si (tüm istemciler bunu kullanır) |
 
 ## Geliştirme
 
@@ -230,6 +282,8 @@ HTTP API'nin tamamı [`docs/API.md`](docs/API.md) dosyasındadır. Paket üretim
 - Bu proje: [MIT](LICENSE).
 - Çevrimdışı motor `fxtranslate`: MPL-2.0. Paketler lisans metnini, kaynak adresini, Rust bağımlılıklarının lisans listesini
   ve Flutter `NOTICES` dosyasını içerir.
+- Sözlük verisi: [Vikisözlük](https://tr.wiktionary.org) ve [Wiktionary](https://en.wiktionary.org) katkıcıları, CC BY-SA 4.0
+  ([ayrıntı](rust/assets/dictionary/LICENSE.txt)). `scripts/build-dictionary.py` ile üretilir.
 - Çeviri modelleri Mozilla tarafından yayımlanır ve kurulum sırasında Mozilla'nın sunucusundan indirilir. Depoya ve paketlere dahil değildir.
   Lisans koşulları için [mozilla/firefox-translations-models](https://github.com/mozilla/firefox-translations-models) deposuna bakın.
 - Önceki sürümdeki anahtarsız (resmî olmayan) Google Translate uç noktası kaldırılmıştır. Çevrimiçi çeviri yalnız resmî
