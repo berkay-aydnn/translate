@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Translate
+Name[tr]=Çeviri
+GenericName=Desktop Translator
+GenericName[tr]=Masaüstü Çeviri
+Comment=Online and offline desktop translator settings, language packs, and history
+Comment[tr]=Çevrimiçi ve çevrimdışı masaüstü çeviri ayarları, dil paketleri ve geçmiş
+Exec=translate-cli open
+Icon=dev.berkay.translate_app
+Terminal=false
+Categories=Utility;Dictionary;
+Keywords=translate;translation;dictionary;çeviri;sözlük;
+StartupNotify=true
+StartupWMClass=dev.berkay.translate_app
+Actions=popup;
+
+[Desktop Action popup]
+Name=Translate Selection (Popup)
+Name[tr]=Seçimi Çevir (Popup)
+Exec=translate-cli popup

@@ -15,3 +15,6 @@ app/linux/flutter/ephemeral/
 app/windows/flutter/ephemeral/
 app/macos/Flutter/ephemeral/
 app/macos/Pods/
+
+# Packaging outputs
+dist/

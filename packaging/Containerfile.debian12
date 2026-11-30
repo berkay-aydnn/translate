@@ -1,0 +1,137 @@
+FROM docker.io/library/debian:12
+
+ARG DEBIAN_FRONTEND=noninteractive
+ARG APT_MIRROR=deb.debian.org
+
+# Pinned Rust 1.100.1 components & SHA-256 digests
+ARG RUST_DATE=2026-11-27
+ARG RUST_VERSION=1.100.1
+ARG RUSTC_SHA256=e8e8f0a79da23a7526aea34f2da59e96ea8f51e4ef5e5a3831f71f41e63a495e
+ARG RUST_STD_SHA256=27c6ff8ce7d6a968dc98c74e0c214a92a1e7b61d7c2b027189040bc649a4bdc1
+ARG CARGO_SHA256=f0a81f7ea2e3238e85fadb3b9f5bc03111ed368697a04dd350567f6ed836d638
+
+# Pinned AppImage tooling & SHA-256 digests
+ARG APPIMAGETOOL_VERSION=1.9.1
+ARG APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+ARG APPIMAGE_RUNTIME_VERSION=20251108
+ARG APPIMAGE_RUNTIME_SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+
+# Update apt package index once (optionally using APT_MIRROR)
+RUN set -eux; \
+    if [ "$APT_MIRROR" != "deb.debian.org" ] && [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+      sed -i "s|http://deb.debian.org/debian|http://${APT_MIRROR}/debian|g" /etc/apt/sources.list.d/debian.sources; \
+    fi; \
+    apt-get -o APT::Sandbox::User=root update
+
+# Layer 1: base CLI & packaging tools
+RUN apt-get -o APT::Sandbox::User=root install -y --no-install-recommends \
+      binutils \
+      ca-certificates \
+      curl \
+      desktop-file-utils \
+      dpkg-dev \
+      fakeroot \
+      file \
+      patchelf \
+      pkg-config \
+      python3 \
+      squashfs-tools \
+      unzip \
+      xz-utils
+
+# Layer 2: git, cmake, ninja
+RUN apt-get -o APT::Sandbox::User=root install -y --no-install-recommends \
+      cmake \
+      git \
+      ninja-build
+
+# Layer 3: GCC / G++ (C++17) toolchain
+RUN apt-get -o APT::Sandbox::User=root install -y --no-install-recommends \
+      build-essential \
+      g++
+
+# Layer 4: Clang for Flutter Linux runner build
+RUN apt-get -o APT::Sandbox::User=root install -y --no-install-recommends \
+      clang
+
+# Layer 5a: GTK3 / Mesa / SVG runtime libraries
+RUN apt-get -o APT::Sandbox::User=root install -y --no-install-recommends \
+      libgl1-mesa-dri \
+      libgtk-3-0 \
+      librsvg2-bin
+
+# Layer 5b: GLib / Cairo / ICU development headers
+RUN apt-get -o APT::Sandbox::User=root install -y --no-install-recommends \
+      libcairo2-dev \
+      libglib2.0-dev \
+      libicu-dev
+
+# Layer 5c: GTK3 / Epoxy / system development headers for Flutter Linux runner
+RUN apt-get -o APT::Sandbox::User=root install -y --no-install-recommends \
+      libblkid-dev \
+      libepoxy-dev \
+      libgtk-3-dev \
+      liblzma-dev
+
+# Layer 6: static metadata & DEB validators, then clean apt lists
+RUN apt-get -o APT::Sandbox::User=root install -y --no-install-recommends \
+      appstream \
+      lintian && \
+    rm -rf /var/lib/apt/lists/*
+
+# Layer 7: pinned rustc (verified by SHA-256)
+RUN set -eux; \
+    curl -4 --http1.1 -fsSL --retry 3 \
+      "https://static.rust-lang.org/dist/${RUST_DATE}/rustc-${RUST_VERSION}-x86_64-unknown-linux-gnu.tar.xz" \
+      -o /tmp/rustc.tar.xz; \
+    echo "${RUSTC_SHA256}  /tmp/rustc.tar.xz" | sha256sum -c -; \
+    mkdir -p /tmp/rustc-src; \
+    tar -xJf /tmp/rustc.tar.xz -C /tmp/rustc-src --strip-components=1; \
+    /tmp/rustc-src/install.sh --prefix=/usr/local; \
+    rm -rf /tmp/rustc.tar.xz /tmp/rustc-src
+
+# Layer 8: pinned rust-std (verified by SHA-256)
+RUN set -eux; \
+    curl -4 --http1.1 -fsSL --retry 3 \
+      "https://static.rust-lang.org/dist/${RUST_DATE}/rust-std-${RUST_VERSION}-x86_64-unknown-linux-gnu.tar.xz" \
+      -o /tmp/rust-std.tar.xz; \
+    echo "${RUST_STD_SHA256}  /tmp/rust-std.tar.xz" | sha256sum -c -; \
+    mkdir -p /tmp/rust-std-src; \
+    tar -xJf /tmp/rust-std.tar.xz -C /tmp/rust-std-src --strip-components=1; \
+    /tmp/rust-std-src/install.sh --prefix=/usr/local; \
+    rm -rf /tmp/rust-std.tar.xz /tmp/rust-std-src
+
+# Layer 9: pinned cargo (verified by SHA-256)
+RUN set -eux; \
+    curl -4 --http1.1 -fsSL --retry 3 \
+      "https://static.rust-lang.org/dist/${RUST_DATE}/cargo-${RUST_VERSION}-x86_64-unknown-linux-gnu.tar.xz" \
+      -o /tmp/cargo.tar.xz; \
+    echo "${CARGO_SHA256}  /tmp/cargo.tar.xz" | sha256sum -c -; \
+    mkdir -p /tmp/cargo-src; \
+    tar -xJf /tmp/cargo.tar.xz -C /tmp/cargo-src --strip-components=1; \
+    /tmp/cargo-src/install.sh --prefix=/usr/local; \
+    rm -rf /tmp/cargo.tar.xz /tmp/cargo-src; \
+    rustc --version; \
+    cargo --version
+
+# Layer 10: pinned appimagetool + pinned type2-runtime (verified by SHA-256)
+RUN set -eux; \
+    mkdir -p /opt/appimagetool; \
+    curl -4 --http1.1 -fsSL --retry 3 \
+      "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage" \
+      -o /tmp/appimagetool.AppImage; \
+    echo "${APPIMAGETOOL_SHA256}  /tmp/appimagetool.AppImage" | sha256sum -c -; \
+    chmod +x /tmp/appimagetool.AppImage; \
+    cd /opt/appimagetool; \
+    /tmp/appimagetool.AppImage --appimage-extract >/dev/null; \
+    rm -f /tmp/appimagetool.AppImage; \
+    curl -4 --http1.1 -fsSL --retry 3 \
+      "https://github.com/AppImage/type2-runtime/releases/download/${APPIMAGE_RUNTIME_VERSION}/runtime-x86_64" \
+      -o /opt/appimagetool/runtime-x86_64; \
+    echo "${APPIMAGE_RUNTIME_SHA256}  /opt/appimagetool/runtime-x86_64" | sha256sum -c -; \
+    chmod 0644 /opt/appimagetool/runtime-x86_64; \
+    ln -s /opt/appimagetool/squashfs-root/AppRun /usr/local/bin/appimagetool; \
+    appimagetool --version
+
+ENV PATH="/usr/local/bin:/usr/bin:/bin"
+WORKDIR /work
