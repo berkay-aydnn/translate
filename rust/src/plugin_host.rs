@@ -5,14 +5,12 @@
 //!
 //! Eklenti süreci `--port=<daemon portu>` argümanıyla başlatılır, daemon'un HTTP API'sini kullanır ve
 //! daemon kapanınca (stdin kapanır) kendisi de çıkar. Tepsi, daemon'un kendi binary'siyle çalışır.
-//! Buradaki Node ve eklenti kökü yardımcılarını yalnız OCR köprüsü (ocr.rs) kullanır.
-use crate::{paths::Paths, plugins::PluginManager};
+use crate::plugins::PluginManager;
 use serde_json::{json, Map, Value};
 use std::{
     collections::{HashMap, HashSet},
-    ffi::OsString,
     os::unix::process::{CommandExt, ExitStatusExt},
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Child, ChildStdin, Command, ExitStatus, Stdio},
     sync::{Arc, Condvar, Mutex, MutexGuard},
     thread,
@@ -31,44 +29,6 @@ const PROCESS_PLUGINS: &[Spec] = &[Spec { name: "tray", command: "tray" }];
 const SELF_EXE: &str = "/proc/self/exe";
 
 const MAX_RESTARTS: u32 = 3;
-
-/// Eklenti kökü adayları, öncelik sırasıyla.
-fn roots_from(env_dir: Option<PathBuf>, exe: Option<&Path>, data_dir: &Path) -> Vec<PathBuf> {
-    let mut roots: Vec<PathBuf> = env_dir.into_iter().collect();
-    if let Some(dir) = exe.and_then(Path::parent) {
-        // Kurulum: <exe dizini>/../plugins; geliştirme: rust/target/<profil>/ → depo kökündeki plugins.
-        for up in [1, 3] {
-            if let Some(base) = dir.ancestors().nth(up) {
-                roots.push(base.join("plugins"));
-            }
-        }
-    }
-    roots.push(data_dir.join("plugins"));
-    roots
-}
-
-pub(crate) fn plugin_roots() -> Vec<PathBuf> {
-    let env_dir = std::env::var_os("TRANSLATE_PLUGINS_DIR")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from);
-    roots_from(env_dir, std::env::current_exe().ok().as_deref(), &Paths::resolve().data_dir)
-}
-
-/// İlk bulunan giriş dosyası; yoksa hata mesajında gösterilecek ilk aday.
-pub(crate) fn find_entry(roots: &[PathBuf], entry: &str) -> std::result::Result<PathBuf, PathBuf> {
-    roots
-        .iter()
-        .map(|r| r.join(entry))
-        .find(|p| p.is_file())
-        .ok_or_else(|| roots.first().map_or_else(|| entry.into(), |r| r.join(entry)))
-}
-
-/// `TRANSLATE_NODE` ya da PATH'teki `node`.
-pub(crate) fn node_command() -> OsString {
-    std::env::var_os("TRANSLATE_NODE")
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| "node".into())
-}
 
 type Enabled = Box<dyn Fn(&str) -> bool + Send + Sync>;
 
@@ -349,7 +309,7 @@ mod tests {
 
     /// Zombi dahil süreç tablosunda yok.
     fn gone(pid: u64) -> bool {
-        !Path::new(&format!("/proc/{pid}")).exists()
+        !std::path::Path::new(&format!("/proc/{pid}")).exists()
     }
 
     #[test]
@@ -417,22 +377,5 @@ mod tests {
         host.sync();
         assert_eq!(host.status()["tray"]["running"], false);
         host.stop_all();
-    }
-
-    #[test]
-    fn root_search_order() {
-        let roots = roots_from(Some("/env".into()), Some(Path::new("/depo/rust/target/debug/translate-cli")), Path::new("/veri"));
-        let want = ["/env", "/depo/rust/target/plugins", "/depo/plugins", "/veri/plugins"];
-        assert_eq!(roots, want.map(PathBuf::from));
-        let roots = roots_from(None, Some(Path::new("/opt/translate/bin/translate-cli")), Path::new("/veri"));
-        assert_eq!(roots[0], Path::new("/opt/translate/plugins"));
-
-        let dir = tempfile::tempdir().unwrap();
-        let (a, b) = (dir.path().join("a"), dir.path().join("b"));
-        fs::create_dir_all(b.join("tray")).unwrap();
-        fs::write(b.join("tray/index.js"), "").unwrap();
-        let roots = vec![a.clone(), b.clone()];
-        assert_eq!(find_entry(&roots, "tray/index.js"), Ok(b.join("tray/index.js")));
-        assert_eq!(find_entry(&roots, "ocr/x.js"), Err(a.join("ocr/x.js")));
     }
 }
