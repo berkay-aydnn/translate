@@ -1,0 +1,260 @@
+{"lang": "en", "cat": "genel", "text": "The weather is nice today.", "wasm": "Bugün hava çok güzel."}
+{"lang": "en", "cat": "genel", "text": "I left my keys on the kitchen table this morning.", "wasm": "Anahtarlarımı bu sabah mutfak masasına bıraktım."}
+{"lang": "en", "cat": "genel", "text": "Could you please tell me where the nearest pharmacy is?", "wasm": "Bana en yakın eczanenin nerede olduğunu söyler misiniz?"}
+{"lang": "en", "cat": "genel", "text": "She has been learning Turkish for almost three years.", "wasm": "Neredeyse üç yıldır Türkçe öğreniyor."}
+{"lang": "en", "cat": "genel", "text": "We missed the last train, so we had to walk home in the rain.", "wasm": "Son treni kaçırdık, bu yüzden yağmurda eve yürümek zorunda kalmıştık."}
+{"lang": "en", "cat": "genel", "text": "My grandmother makes the best lentil soup in the world.", "wasm": "Büyükannem dünyanın en iyi mercim çorbası yapar."}
+{"lang": "en", "cat": "genel", "text": "If you had called me earlier, I would have picked you up.", "wasm": "Beni daha önce arasaydın, seni seçerdim."}
+{"lang": "en", "cat": "genel", "text": "They are planning to move to a smaller city next spring.", "wasm": "Önümüzde bahar daha küçük bir şehre taşınmayı planlıyorlar."}
+{"lang": "en", "cat": "genel", "text": "He was so tired that he fell asleep on the couch.", "wasm": "O kadar yorgundu ki kanepede uyuyakaldı."}
+{"lang": "en", "cat": "genel", "text": "Nobody expected the meeting to last for four hours.", "wasm": "Kimse toplantının dört saat sürmeyi beklemiyor."}
+{"lang": "en", "cat": "genel", "text": "I'm not sure whether I should accept the offer.", "wasm": "Teklifi kabul edip etmeyeceğim emin değilim."}
+{"lang": "en", "cat": "genel", "text": "Don't forget to water the plants while I'm away!", "wasm": "Ben yokken bitkileri sulamayı unutmayın!"}
+{"lang": "en", "cat": "genel", "text": "What time does the museum close on Sundays?", "wasm": "Müze Pazar günleri saat ne zaman kapanıyor?"}
+{"lang": "en", "cat": "genel", "text": "The children were playing in the garden when it started to snow.", "wasm": "Çocuklar kar yağmaya başlayında bahçede oynuyorlardı."}
+{"lang": "en", "cat": "genel", "text": "It took me a while to get used to the new keyboard.", "wasm": "Yeni klavyeye alışmak beni çok zaman aldı."}
+{"lang": "en", "cat": "genel", "text": "Dr. Smith will see you at 3 p.m. on Tuesday.", "wasm": "Dr. Smith sizi Salı günü saat 3'te görecek."}
+{"lang": "en", "cat": "genel", "text": "\"Are you coming with us?\" she asked quietly.", "wasm": "\"Bizimle mi geliyorsun?\" diye sordu sessizce."}
+{"lang": "en", "cat": "genel", "text": "The coffee here is cheap, but the cake is terrible.", "wasm": "Buradaki kahve ucuz ama pasta berbat."}
+{"lang": "en", "cat": "genel", "text": "Why didn't you tell me that you already knew him?", "wasm": "Neden onu zaten tanıdığınızı söylemedin?"}
+{"lang": "en", "cat": "genel", "text": "There is a small bakery across the street from our office.", "wasm": "Ofisimizin karşısında küçük bir fırın var."}
+{"lang": "en", "cat": "haber", "text": "The central bank raised interest rates by half a percentage point on Thursday, citing persistent inflation.", "wasm": "Merkez Bankası, ısrarlı enflasyon gerekçesi göstererek perşembe günü faiz oranlı faizleri yarım puan artırdı."}
+{"lang": "en", "cat": "haber", "text": "Scientists have discovered a new species of frog in the cloud forests of Ecuador.", "wasm": "Bilim adamları Ekvador'un bulut ormanlarında yeni bir kurbağa türü keşfettiler."}
+{"lang": "en", "cat": "haber", "text": "Thousands of people gathered in the capital to protest against the proposed pension reform.", "wasm": "Binlerce kişi, önerilen emeklilik reformunun protestosunun başkentinde toplandı."}
+{"lang": "en", "cat": "haber", "text": "The company reported a 12.5% increase in revenue compared with the same quarter last year.", "wasm": "Şirket, geçen yılın aynı çeyreğe göre gelirde %12,5'lik bir artış olduğunu bildirdi."}
+{"lang": "en", "cat": "haber", "text": "Firefighters worked through the night to contain the blaze near the village.", "wasm": "İtfaiyeciler gece boyunca köy yakınlarında yangını kontrol altına almak için çalıştı."}
+{"lang": "en", "cat": "haber", "text": "The two countries signed a trade agreement after more than five years of negotiations.", "wasm": "İki ülke, beş yılı aşkın müzakerelerin ardından ticaret anlaşması imzaladı."}
+{"lang": "en", "cat": "haber", "text": "Heavy rainfall caused flooding in several coastal towns, forcing hundreds of residents to leave their homes.", "wasm": "Şiddetli yağış, birkaç kıyı kasabasında su baskınlarına neden oldu ve yüzlerce sakini evlerini terk etmeye zorladı."}
+{"lang": "en", "cat": "haber", "text": "The museum will reopen in September following a major renovation.", "wasm": "Müze, büyük bir tadilatın ardından Eylül ayında yeniden açılacak."}
+{"lang": "en", "cat": "haber", "text": "Researchers say the vaccine could be available by the end of the year.", "wasm": "Araştırmacılar, aşının yıl sonuna göre hazır olabileceğini söylüyor."}
+{"lang": "en", "cat": "haber", "text": "The mayor promised to build two new metro lines and 300 kilometres of bicycle paths.", "wasm": "Belediye başkanı iki yeni metro hattı ve 300 kilometre bisiklet yolu inşa etme sözü verdi."}
+{"lang": "en", "cat": "teknik", "text": "The garbage collector pauses the program while it reclaims unused memory.", "wasm": "Çöp toplayıcısı, kullanılmayan hafızayı geri alırken programı duraklatırken."}
+{"lang": "en", "cat": "teknik", "text": "To install the package, open a terminal and run the following command.", "wasm": "Paketi kurmak için bir terminal açın ve aşağıdaki komutları çalıştırın."}
+{"lang": "en", "cat": "teknik", "text": "The server returned an unexpected response, so the request was retried three times.", "wasm": "Sunucu beklenmedik bir yanıtı iade etti, bu yüzden istek üç kez yeniden denendi."}
+{"lang": "en", "cat": "teknik", "text": "This function returns a reference to the first element of the list, or null if the list is empty.", "wasm": "Bu işlev, listenin ilk elemanına bir referans döndürüyor veya liste boşsa geçersiz."}
+{"lang": "en", "cat": "teknik", "text": "Make sure that the file permissions are set correctly before starting the service.", "wasm": "Hizmete başlamadan önce dosya izinlerinin doğru şekilde ayarlı olduğundan emin olun."}
+{"lang": "en", "cat": "teknik", "text": "The neural network was trained on a dataset of two million images.", "wasm": "Sinir ağı iki milyon görüntüden oluşan bir veri seti üzerinde eğitildi."}
+{"lang": "en", "cat": "teknik", "text": "A deadlock occurs when two threads wait for each other to release a lock.", "wasm": "Bir çıkmaz, iki iplik birbirlerini bir kilit serbest bırakmalarını beklediğinde ortaya çıkar."}
+{"lang": "en", "cat": "teknik", "text": "You can override the default settings by editing the configuration file.", "wasm": "Yapılandırma dosyasını düzenleyerek varsayılan ayarları geçersiz olarak yapabilirsiniz."}
+{"lang": "en", "cat": "teknik", "text": "The battery management system monitors the temperature and voltage of each cell.", "wasm": "Pil yönetim sistemi her hücrenin sıcaklığı ve voltajı izler."}
+{"lang": "en", "cat": "teknik", "text": "Commit your changes before switching to another branch.", "wasm": "Başka bir dalına geçmeden önce değişikliklerinizi taahhüt etmek."}
+{"lang": "en", "cat": "hukuk_tip", "text": "The tenant shall pay the rent on or before the fifth day of each month.", "wasm": "Kiracı kirayı her ayın beşinci günü için veya öncesinde ödeyecek."}
+{"lang": "en", "cat": "hukuk_tip", "text": "This agreement may be terminated by either party upon thirty days' written notice.", "wasm": "Bu anlaşma, otuz günlük yazılı bildirim üzerine her iki taraf tarafından da feshedilebilir."}
+{"lang": "en", "cat": "hukuk_tip", "text": "Take one tablet twice a day after meals, and drink plenty of water.", "wasm": "Yemeklerden sonra günde iki kez bir tablet alın ve bol su iç."}
+{"lang": "en", "cat": "hukuk_tip", "text": "Patients with high blood pressure should consult their doctor before using this product.", "wasm": "Yüksek tansiyonu hastaları bu ürünü kullanmadan önce doktorlarına danışmalıdır."}
+{"lang": "en", "cat": "hukuk_tip", "text": "The court ruled that the contract was invalid because it had not been signed by both parties.", "wasm": "Mahkeme, sözleşmenin her iki taraf tarafından da imzalanmadığına hükmetti."}
+{"lang": "en", "cat": "hukuk_tip", "text": "Common side effects include headache, dizziness and nausea.", "wasm": "Yaygın yan etkiler arasında baş ağrısı, baş dönmesi ve mide bulantası bulunur."}
+{"lang": "en", "cat": "hukuk_tip", "text": "The warranty does not cover damage caused by improper use.", "wasm": "Garanti, uygunsuz kullanımdan kaynaklanan hasarı karşılamadı."}
+{"lang": "en", "cat": "hukuk_tip", "text": "Your personal data will not be shared with third parties without your explicit consent.", "wasm": "Kişisel verileriniz açık rızasınız olmadan üçüncü taraflarla paylaşılmayacaktır."}
+{"lang": "en", "cat": "edebi", "text": "The old house stood at the end of the road, its windows dark and its garden overgrown.", "wasm": "Eski ev yolun sonunda durdu, pencereleri karanlık ve bahçesi aşırı büyümüş."}
+{"lang": "en", "cat": "edebi", "text": "She opened the letter with trembling hands, knowing that nothing would ever be the same again.", "wasm": "Mektutu'ya titrek ellerle açtı, hiçbir şeyin bir daha asla eskisi gibi olmayacağını biliyordu."}
+{"lang": "en", "cat": "edebi", "text": "The sea was calm that evening, and the stars seemed close enough to touch.", "wasm": "Deniz o akşam sakindi ve yıldızlar dokunacak kadar yakın görünüyordu."}
+{"lang": "en", "cat": "edebi", "text": "He had spent his whole life waiting for something he could not name.", "wasm": "Bütün hayatını adını ve edemeyeceği bir şeyi bekleyerek geçirmişti."}
+{"lang": "en", "cat": "edebi", "text": "Time heals all wounds, they say, but some scars never fade.", "wasm": "Zaman tüm yaraları iyileştirir, derler, ama bazı yaralar asla solun."}
+{"lang": "en", "cat": "edebi", "text": "It was the best of days for a walk, and yet nobody left the house.", "wasm": "Yürüyüş için en iyi gün oldu ve yine de kimse evden ayrılmadı."}
+{"lang": "en", "cat": "deyim", "text": "Break a leg tonight!", "wasm": "Bu gece bir bacağını kır!"}
+{"lang": "en", "cat": "deyim", "text": "It's raining cats and dogs outside.", "wasm": "Dışarıda kedi ve köpek yağmur yağıyor."}
+{"lang": "en", "cat": "deyim", "text": "That exam was a piece of cake.", "wasm": "O sınav bir pasta parçasıydı."}
+{"lang": "en", "cat": "deyim", "text": "He finally spilled the beans about the party.", "wasm": "Sonunda partinin hakkındaki fasulyeleri döktü."}
+{"lang": "en", "cat": "deyim", "text": "Let's call it a day.", "wasm": "Hadi bir gün diyelim."}
+{"lang": "en", "cat": "deyim", "text": "You can't judge a book by its cover.", "wasm": "Bir kitabı kapağına göre yargılaamazsınız."}
+{"lang": "en", "cat": "ui", "text": "Save", "wasm": "Tasarruf edin"}
+{"lang": "en", "cat": "ui", "text": "Cancel", "wasm": "İptal"}
+{"lang": "en", "cat": "ui", "text": "Settings", "wasm": "Ayarlar"}
+{"lang": "en", "cat": "ui", "text": "File", "wasm": "Dosya"}
+{"lang": "en", "cat": "ui", "text": "Open in new tab", "wasm": "Yeni sekmede açık"}
+{"lang": "en", "cat": "ui", "text": "Copy to clipboard", "wasm": "Panları kopyalayın"}
+{"lang": "en", "cat": "ui", "text": "Are you sure you want to delete this item?", "wasm": "Bu öğeyi silmek istediğinizden emin misiniz?"}
+{"lang": "en", "cat": "ui", "text": "Sign in", "wasm": "İşarete giriş yapın"}
+{"lang": "en", "cat": "ui", "text": "Sign out", "wasm": "İmza çıkar"}
+{"lang": "en", "cat": "ui", "text": "Forgot your password?", "wasm": "Şifrenizi unuttun mu?"}
+{"lang": "en", "cat": "ui", "text": "No results found", "wasm": "Sonuç bulunamadı"}
+{"lang": "en", "cat": "ui", "text": "Loading...", "wasm": "Yükleme..."}
+{"lang": "en", "cat": "ui", "text": "Show more", "wasm": "Daha fazlasını göster"}
+{"lang": "en", "cat": "ui", "text": "Keyboard shortcuts", "wasm": "Klavye kısayolları"}
+{"lang": "en", "cat": "ui", "text": "Dark mode", "wasm": "Karanlık mod"}
+{"lang": "en", "cat": "ui", "text": "Check for updates", "wasm": "Güncellemeleri kontrol edin"}
+{"lang": "en", "cat": "ui", "text": "Update available", "wasm": "Mevcut güncelleme"}
+{"lang": "en", "cat": "ui", "text": "Restart now", "wasm": "Şimdi yeniden başlatın"}
+{"lang": "en", "cat": "ui", "text": "Something went wrong. Please try again later.", "wasm": "Bir şeyler ters gitti. Lütfen daha sonra tekrar deneyin."}
+{"lang": "en", "cat": "ui", "text": "Unsaved changes will be lost.", "wasm": "Kaybedilmiş olmayan değişiklikler kaybedilir."}
+{"lang": "en", "cat": "ui", "text": "Select all", "wasm": "Hepsini seçin"}
+{"lang": "en", "cat": "ui", "text": "Privacy Policy", "wasm": "Gizlilik Politikası"}
+{"lang": "en", "cat": "ui", "text": "Download", "wasm": "İndir"}
+{"lang": "en", "cat": "ui", "text": "Search the web", "wasm": "Web'i arayın"}
+{"lang": "en", "cat": "ui", "text": "3 files selected", "wasm": "Seçilen 3 dosya"}
+{"lang": "en", "cat": "ui", "text": "Page 1 of 10", "wasm": "Sayfa 1 of 10"}
+{"lang": "en", "cat": "ui", "text": "ERROR: Connection timed out", "wasm": "HATA: Bağlantı zaman aşım"}
+{"lang": "en", "cat": "ui", "text": "WARNING!", "wasm": "UYARIYI!"}
+{"lang": "en", "cat": "ui", "text": "hello", "wasm": "merhaba"}
+{"lang": "en", "cat": "ui", "text": "the", "wasm": "the"}
+{"lang": "en", "cat": "uzun", "text": "Although the project had been delayed several times because of budget cuts, changes in management and an unusually harsh winter that made construction almost impossible, the engineers, who had been working on the design for nearly a decade, remained convinced that the bridge would eventually be finished and that it would transform the economy of the entire region.", "wasm": "Proje, bütçe kesintileri, yönetimdeki değişiklikler ve inşaatı neredeyse imkansız kılan alışılmadık derecede sert bir kış nedeniyle birkaç kez ertelenmiş olsa da, yaklaşık on yıldır tasarım üzerinde çalışan mühendisler, köprünün sonunda biteceğine ve tüm bölgenin ekonomisini dönüştüreceğine ikna oldular."}
+{"lang": "en", "cat": "uzun", "text": "When we talk about artificial intelligence, we often imagine machines that think and feel like human beings, but most of the systems that people use every day are in fact narrow tools that recognise patterns in large amounts of data, and they can fail in surprising ways when they encounter situations that differ from the examples on which they were trained.", "wasm": "Yapay zeka hakkında konuştuğumuz zaman, genellikle insan gibi düşünen ve hisseden makineleri hayal ediyoruz, ancak insanların her gün kullandıkları sistemlerin çoğu aslında büyük miktarda veride kalıpları tanıyan dar araçlar ve eğitildikleri örneklerden farklı olan durumlardan farklı durumlardan karşılaştıklarında şaşırtıcı şekillerde başarısız olabilir."}
+{"lang": "en", "cat": "uzun", "text": "The committee recommended that the government should invest in public transport, improve the insulation of older buildings, support farmers who want to adopt more sustainable methods, and introduce a tax on products with a large carbon footprint, while making sure that low-income households are protected from rising prices.", "wasm": "Komite, hükümetin toplu taşıma araçlarına yatırım yapmalarını, eski binaların yalıtımlarını iyileştirmesi, daha sürdürülebilir yöntemler benimsemek isteyen çiftçileri desteklemesi ve düşük gelirli hanelerin artan fiyatlardan korunmasından emin olmasını önerirken, büyük karbon ayak izine buğulayan ürünlere vergi getirilmesini tavsiye etti."}
+{"lang": "en", "cat": "uzun", "text": "After finishing his studies in Paris, he travelled through Italy and Greece, worked for a short time as a teacher in Izmir, wrote two novels that almost nobody read, and finally settled in a small fishing village where he spent the rest of his life painting the sea, repairing boats and telling stories to anyone who was willing to listen.", "wasm": "Çalışmalarını Paris'te bitirdikten sonra İtalya ve Yunanistan'da seyahat etti, kısa bir süre İzmir'de öğretmen olarak çalıştı, neredeyse hiç kimsenin okumadığı iki roman yazdı ve sonunda hayatının geri kalanını denizi boyayarak, tekneleri tamir ederek ve dinlemeye istekli herkese hikayeler anlattığı küçük bir balıkçı köyüne yerleşti."}
+{"lang": "en", "cat": "kod_url", "text": "Visit https://example.com/docs?id=42&lang=en for more information.", "wasm": "Daha fazla bilgi için https://example.com/docs?id=42&lang=en adresini ziyaret edin."}
+{"lang": "en", "cat": "kod_url", "text": "Run `npm install --save-dev typescript` in the project folder.", "wasm": "Proje klasöründe 'pm yükleme -ssave-dev typescript`' yazın."}
+{"lang": "en", "cat": "kod_url", "text": "Send an e-mail to support@example.org if you need help.", "wasm": "Yardıma ihtiyacınız varsa support@example.org adresine bir e-posta gönderin."}
+{"lang": "en", "cat": "kod_url", "text": "The variable user_name must not be empty.", "wasm": "Değişkli kullanıcı adı boş değildir."}
+{"lang": "en", "cat": "kod_url", "text": "Open /etc/ssh/sshd_config and change the port to 2222.", "wasm": "/etc/sshd_config açın ve limanı 2222 olarak değiştirin."}
+{"lang": "en", "cat": "kod_url", "text": "const x = items.map((i) => i.price * 1.18);", "wasm": "x x = items.map(i) => i.price * 1.18);"}
+{"lang": "en", "cat": "kod_url", "text": "Use git rebase -i HEAD~3 to edit the last three commits.", "wasm": "Son üç taahhütleri düzenlemek için git rebase -i HEAD~3 kullanın."}
+{"lang": "en", "cat": "kod_url", "text": "Error 404: the requested page could not be found.", "wasm": "Hata 404: İstenen sayfa bulunamadı."}
+{"lang": "en", "cat": "kod_url", "text": "The price is $1,299.99 (excluding VAT).", "wasm": "Fiyat 1.299.99 dolar (kaf KDV hariç)."}
+{"lang": "en", "cat": "kod_url", "text": "Call +90 212 555 01 23 between 9:00 and 17:30.", "wasm": "+90 212 555 01 23 numaralı telefonu arayın 9:00 ile 17:30 arası."}
+{"lang": "en", "cat": "kod_url", "text": "The meeting is on 14 March 2025 at 10:45.", "wasm": "Toplantı 14 Mart 2025 saat 10:45'te."}
+{"lang": "en", "cat": "kod_url", "text": "Version 2.0.1 fixes 17 bugs and adds 4 new features.", "wasm": "Sürüm 2.0.1 17 hata gider ve 4 yeni özellik ekler."}
+{"lang": "en", "cat": "kod_url", "text": "It weighs 3.5 kg and measures 20 x 30 x 15 cm.", "wasm": "3,5 kg ağırlığı ve 20 x 30 x 15 cm ölçülerde."}
+{"lang": "en", "cat": "kod_url", "text": "Temperatures will drop to -5 °C tonight.", "wasm": "Sıcaklıklar bu akşam -5 °C'ye düşecek."}
+{"lang": "en", "cat": "kod_url", "text": "if (count > 10) { return false; }", "wasm": "eğer (count > 10) { yanlış getir; }"}
+{"lang": "en", "cat": "kod_url", "text": "100% of users, 50/50 split, 1st place, #1 choice", "wasm": "Kullanıcıların %100, 50/50 bölünmüş, 1. sırada, 1 numaralı seçenek"}
+{"lang": "en", "cat": "emoji", "text": "Great job! 👍", "wasm": "Harika bir iş! 👍 👍"}
+{"lang": "en", "cat": "emoji", "text": "I love you ❤️", "wasm": "Seni seviyorum ❤️"}
+{"lang": "en", "cat": "emoji", "text": "🎉🎉🎉 Congratulations on your new job! 🎉🎉🎉", "wasm": "👍🏻!z.z.z.z.z.z. 👍🏻"}
+{"lang": "en", "cat": "emoji", "text": "See you tomorrow 😊 bye", "wasm": "Yarın görüşürüz 😊 bay"}
+{"lang": "en", "cat": "emoji", "text": "👨‍👩‍👧‍👦", "wasm": "👧 👦 ve ens., 👦 ens."}
+{"lang": "en", "cat": "emoji", "text": "Price: €25 → €19 ✓", "wasm": "Fiyat: € 25 → € 19 ✓"}
+{"lang": "en", "cat": "emoji", "text": "“Smart quotes” – and dashes — are fine…", "wasm": "“Akıllı alıntılar” – ve çizgiler – iyi..."}
+{"lang": "en", "cat": "emoji", "text": "Naïve café owners in Zürich and São Paulo", "wasm": "Zürih ve São Paulo'daki naif kafe sahipleri"}
+{"lang": "en", "cat": "cok_satir", "text": "First line.\nSecond line.\nThird line.", "wasm": "İlk satır.\nİkinci satır.\nÜçüncü satır."}
+{"lang": "en", "cat": "cok_satir", "text": "Dear Anna,\n\nThank you for your message. I will reply next week.\n\nBest regards,\nTom", "wasm": "Sevgili Anna,\n\nMesajınız için teşekkür ederim. Önümüzde hafta cevap verecek.\n\nEn iyi saygı,\nTom"}
+{"lang": "en", "cat": "cok_satir", "text": "- Buy milk\n- Call the dentist\n- Pay the electricity bill", "wasm": "- Sütü Satın\n- Dişçiyi arayın\n- Elektrik faturasını ödeyin"}
+{"lang": "en", "cat": "cok_satir", "text": "Title\n=====\n\nSome introductory text. It has two sentences.", "wasm": "Başlık\n=== =====\n\nBir introductry metni. İki cümlesi var."}
+{"lang": "en", "cat": "cok_satir", "text": "  Indented first line\n    Deeper line\nBack to normal", "wasm": "  İnnilmiş ilk satır\n    Daha derin çizgi\nNormale dönüş"}
+{"lang": "en", "cat": "cok_satir", "text": "Hello. How are you? I'm fine! Thanks.", "wasm": "Merhaba. - Nasılsın? Ben iyiyim! Teşekkürler."}
+{"lang": "en", "cat": "cok_satir", "text": "One sentence that\nis broken over\nseveral lines of text.", "wasm": "Bir cümle bu\nKırıldı\nBirkaç satır metin."}
+{"lang": "en", "cat": "cok_satir", "text": "Windows line\r\nendings here.\r\nThird line.", "wasm": "Windows hattı\r\nBurada sonlar.\r\nÜçüncü satır."}
+{"lang": "en", "cat": "cok_satir", "text": "\n\nLeading blank lines.", "wasm": "\n\nÖnde gelen boş çizgiler."}
+{"lang": "en", "cat": "cok_satir", "text": "Trailing blank lines.\n\n\n", "wasm": "Boş çizgiler takip etmek.\n\n\n"}
+{"lang": "en", "cat": "cok_satir", "text": "Tabs\tbetween\tcolumns", "wasm": "Sütunlar arasındaki sekmeler"}
+{"lang": "en", "cat": "cok_satir", "text": "Mr. Brown lives in the U.S. He works for the U.N. in Geneva.", "wasm": "Bay. Brown ABD'de yaşıyor Cenevre'de BM için çalışıyor."}
+{"lang": "tr", "cat": "genel", "text": "Bugün hava çok güzel.", "wasm": "It's a beautiful day."}
+{"lang": "tr", "cat": "genel", "text": "Bu sabah anahtarlarımı mutfak masasının üzerinde unutmuşum.", "wasm": "I left my keys on the kitchen table this morning."}
+{"lang": "tr", "cat": "genel", "text": "En yakın eczanenin nerede olduğunu söyleyebilir misiniz?", "wasm": "Can you tell me where the nearest pharmacy is?"}
+{"lang": "tr", "cat": "genel", "text": "Neredeyse üç yıldır İngilizce öğreniyor.", "wasm": "He's been learning English for almost three years."}
+{"lang": "tr", "cat": "genel", "text": "Son treni kaçırdığımız için eve yağmurda yürümek zorunda kaldık.", "wasm": "We had to walk home in the rain because we missed the last train."}
+{"lang": "tr", "cat": "genel", "text": "Anneannem dünyanın en güzel mercimek çorbasını yapar.", "wasm": "My grandmother makes the most beautiful lentil soup in the world."}
+{"lang": "tr", "cat": "genel", "text": "Beni daha önce arasaydın seni alırdım.", "wasm": "If you'd called me sooner, I'd have taken you."}
+{"lang": "tr", "cat": "genel", "text": "Gelecek baharda daha küçük bir şehre taşınmayı planlıyorlar.", "wasm": "They're planning on moving to a smaller city next spring."}
+{"lang": "tr", "cat": "genel", "text": "O kadar yorgundu ki koltukta uyuyakaldı.", "wasm": "She was so tired she fell asleep on the couch."}
+{"lang": "tr", "cat": "genel", "text": "Toplantının dört saat süreceğini kimse beklemiyordu.", "wasm": "No one expected the meeting lasts four hours."}
+{"lang": "tr", "cat": "genel", "text": "Teklifi kabul edip etmemem gerektiğinden emin değilim.", "wasm": "I'm not sure if I should take the offer."}
+{"lang": "tr", "cat": "genel", "text": "Ben yokken çiçekleri sulamayı unutma!", "wasm": "Don't forget to water the flowers while I'm gone!"}
+{"lang": "tr", "cat": "genel", "text": "Müze pazar günleri saat kaçta kapanıyor?", "wasm": "What time does the museum close on Sundays?"}
+{"lang": "tr", "cat": "genel", "text": "Kar yağmaya başladığında çocuklar bahçede oynuyordu.", "wasm": "When it started snowing, the kids were playing in the garden."}
+{"lang": "tr", "cat": "genel", "text": "Yeni klavyeye alışmam biraz zaman aldı.", "wasm": "It took me a while to get used to the new keyboard."}
+{"lang": "tr", "cat": "genel", "text": "Dr. Yılmaz sizi salı günü saat 15.00'te görecek.", "wasm": "Dr. Yilmaz will see you Tuesday at 3:00."}
+{"lang": "tr", "cat": "genel", "text": "\"Bizimle geliyor musun?\" diye sordu sessizce.", "wasm": "\"Are you coming with us?\" he asked quietly."}
+{"lang": "tr", "cat": "genel", "text": "Buranın kahvesi ucuz ama pastası berbat.", "wasm": "The coffee here is cheap, but the cake sucks."}
+{"lang": "tr", "cat": "genel", "text": "Onu zaten tanıdığını bana neden söylemedin?", "wasm": "Why didn't you tell me you already knew him?"}
+{"lang": "tr", "cat": "genel", "text": "Ofisimizin karşısında küçük bir fırın var.", "wasm": "There's a little oven across the street by our office."}
+{"lang": "tr", "cat": "haber", "text": "Merkez Bankası, kalıcı enflasyonu gerekçe göstererek perşembe günü faizi yarım puan artırdı.", "wasm": "The Central Bank raised interest by half a point Thursday, citing permanent inflation."}
+{"lang": "tr", "cat": "haber", "text": "Bilim insanları Ekvador'un bulut ormanlarında yeni bir kurbağa türü keşfetti.", "wasm": "Scientists have discovered a new species of frog in the cloud forests of Ecuador."}
+{"lang": "tr", "cat": "haber", "text": "Binlerce kişi emeklilik reformunu protesto etmek için başkentte toplandı.", "wasm": "Thousands gathered in the capital to protest the pension reform."}
+{"lang": "tr", "cat": "haber", "text": "Şirket, geçen yılın aynı çeyreğine göre gelirinin %12,5 arttığını açıkladı.", "wasm": "The company said its revenue increased by 12.5% compared to the same quarter last year."}
+{"lang": "tr", "cat": "haber", "text": "İtfaiye ekipleri köyün yakınındaki yangını söndürmek için gece boyunca çalıştı.", "wasm": "Fire brigades worked all night to put out the fire near the village."}
+{"lang": "tr", "cat": "haber", "text": "İki ülke beş yılı aşkın süren müzakerelerin ardından ticaret anlaşması imzaladı.", "wasm": "The two countries signed a trade agreement after more than five years of negotiations."}
+{"lang": "tr", "cat": "haber", "text": "Şiddetli yağış kıyı kasabalarında sele yol açtı ve yüzlerce kişi evini terk etmek zorunda kaldı.", "wasm": "Heavy rainfall caused flooding in coastal towns, and hundreds of people had to leave their homes."}
+{"lang": "tr", "cat": "haber", "text": "Müze, kapsamlı bir yenilemenin ardından eylül ayında yeniden açılacak.", "wasm": "The museum will be reopened in September, following a comprehensive renovation."}
+{"lang": "tr", "cat": "haber", "text": "Araştırmacılar aşının yıl sonuna kadar hazır olabileceğini söylüyor.", "wasm": "Researchers say the vaccine could be ready by the end of the year."}
+{"lang": "tr", "cat": "haber", "text": "Belediye başkanı iki yeni metro hattı ve 300 kilometre bisiklet yolu sözü verdi.", "wasm": "The mayor promised two new subway lines and a 300km bicycle path."}
+{"lang": "tr", "cat": "teknik", "text": "Çöp toplayıcı, kullanılmayan belleği geri kazanırken programı duraklatır.", "wasm": "The garbage collector pauses the program while gaining back the unused memory."}
+{"lang": "tr", "cat": "teknik", "text": "Paketi kurmak için bir terminal açın ve aşağıdaki komutu çalıştırın.", "wasm": "Open a terminal to install the package and run the command below."}
+{"lang": "tr", "cat": "teknik", "text": "Sunucu beklenmeyen bir yanıt döndürdüğü için istek üç kez yeniden denendi.", "wasm": "The request has been re-tested three times as the server returns an unexpected response."}
+{"lang": "tr", "cat": "teknik", "text": "Bu işlev listenin ilk öğesine bir başvuru döndürür, liste boşsa null döndürür.", "wasm": "This function returns an application to the first item of the list, returns null if the list is empty."}
+{"lang": "tr", "cat": "teknik", "text": "Hizmeti başlatmadan önce dosya izinlerinin doğru ayarlandığından emin olun.", "wasm": "Make sure the file permits are set correctly before starting the service."}
+{"lang": "tr", "cat": "teknik", "text": "Sinir ağı iki milyon görüntüden oluşan bir veri kümesiyle eğitildi.", "wasm": "The neural network was trained with a data set of two million images."}
+{"lang": "tr", "cat": "teknik", "text": "İki iş parçacığı birbirinin kilidi bırakmasını beklediğinde kilitlenme oluşur.", "wasm": "When two threads wait for each other to drop the lock, there is a lock."}
+{"lang": "tr", "cat": "teknik", "text": "Yapılandırma dosyasını düzenleyerek varsayılan ayarları geçersiz kılabilirsiniz.", "wasm": "You can override the default settings by organizing the configuration file."}
+{"lang": "tr", "cat": "teknik", "text": "Batarya yönetim sistemi her hücrenin sıcaklığını ve gerilimini izler.", "wasm": "The battery management system monitors the temperature and tension of each cell."}
+{"lang": "tr", "cat": "teknik", "text": "Başka bir dala geçmeden önce değişikliklerinizi kaydedin.", "wasm": "Save your changes before moving on to another."}
+{"lang": "tr", "cat": "hukuk_tip", "text": "Kiracı, kirayı her ayın en geç beşinci günü ödemekle yükümlüdür.", "wasm": "The tenant is obliged to pay the rent on the fifth day of each month at the latest."}
+{"lang": "tr", "cat": "hukuk_tip", "text": "Bu sözleşme, taraflardan herhangi birinin otuz gün önceden yazılı bildirimiyle feshedilebilir.", "wasm": "This agreement may be terminated by the written notice of any of the parties thirty days in advance."}
+{"lang": "tr", "cat": "hukuk_tip", "text": "Günde iki kez yemekten sonra bir tablet alın ve bol su için.", "wasm": "Take a tablet after eating twice a day and for plenty of water."}
+{"lang": "tr", "cat": "hukuk_tip", "text": "Yüksek tansiyonu olan hastalar bu ürünü kullanmadan önce doktoruna danışmalıdır.", "wasm": "Patients with high blood pressure should consult their doctor before using this product."}
+{"lang": "tr", "cat": "hukuk_tip", "text": "Mahkeme, iki tarafça imzalanmadığı için sözleşmenin geçersiz olduğuna hükmetti.", "wasm": "The court ruled that the contract was invalid because it was not signed by the two parties."}
+{"lang": "tr", "cat": "hukuk_tip", "text": "Yaygın yan etkiler arasında baş ağrısı, baş dönmesi ve mide bulantısı bulunur.", "wasm": "Common side effects include headaches, dizziness, and nausea."}
+{"lang": "tr", "cat": "hukuk_tip", "text": "Garanti, hatalı kullanımdan kaynaklanan hasarları kapsamaz.", "wasm": "The warranty does not cover damage caused by incorrect use."}
+{"lang": "tr", "cat": "hukuk_tip", "text": "Kişisel verileriniz açık rızanız olmadan üçüncü kişilerle paylaşılmaz.", "wasm": "Your personal data is not shared with third parties without your explicit consent."}
+{"lang": "tr", "cat": "edebi", "text": "Eski ev yolun sonunda duruyordu; pencereleri karanlık, bahçesi yabani otlarla kaplıydı.", "wasm": "The old house stood at the end of the road, its windows were dark, and its garden was covered with weeds."}
+{"lang": "tr", "cat": "edebi", "text": "Hiçbir şeyin eskisi gibi olmayacağını bilerek mektubu titreyen elleriyle açtı.", "wasm": "He opened the letter with his trembling hands, knowing that nothing would ever be the same."}
+{"lang": "tr", "cat": "edebi", "text": "O akşam deniz durgundu ve yıldızlar dokunulacak kadar yakın görünüyordu.", "wasm": "That evening, the sea was stagnant, and the stars seemed close enough to be touched."}
+{"lang": "tr", "cat": "edebi", "text": "Bütün hayatını adını koyamadığı bir şeyi bekleyerek geçirmişti.", "wasm": "He spent his whole life waiting for something he couldn't name."}
+{"lang": "tr", "cat": "edebi", "text": "Zaman her yarayı iyileştirir derler ama bazı izler hiç silinmez.", "wasm": "They say time heals every wound, but some marks never erase."}
+{"lang": "tr", "cat": "edebi", "text": "Yürüyüş için en güzel gündü, yine de kimse evden çıkmadı.", "wasm": "It was the best day for a walk, but no one left the house."}
+{"lang": "tr", "cat": "deyim", "text": "Kolay gelsin.", "wasm": "Good luck with that."}
+{"lang": "tr", "cat": "deyim", "text": "Eline sağlık, çok güzel olmuş.", "wasm": "Good work, that's very nice."}
+{"lang": "tr", "cat": "deyim", "text": "Geçmiş olsun, umarım çabuk iyileşirsin.", "wasm": "I hope you get well soon."}
+{"lang": "tr", "cat": "deyim", "text": "Ağzından baklayı çıkardı sonunda.", "wasm": "He's got the beans out of his mouth."}
+{"lang": "tr", "cat": "deyim", "text": "Damlaya damlaya göl olur.", "wasm": "A lake in drops."}
+{"lang": "tr", "cat": "deyim", "text": "Güle güle kullan!", "wasm": "Use it goodbye!"}
+{"lang": "tr", "cat": "ui", "text": "Kaydet", "wasm": "Save"}
+{"lang": "tr", "cat": "ui", "text": "Vazgeç", "wasm": "Retreasure"}
+{"lang": "tr", "cat": "ui", "text": "Ayarlar", "wasm": "Settings"}
+{"lang": "tr", "cat": "ui", "text": "Dosya", "wasm": "File"}
+{"lang": "tr", "cat": "ui", "text": "Yeni sekmede aç", "wasm": "Open in new tab"}
+{"lang": "tr", "cat": "ui", "text": "Panoya kopyala", "wasm": "Copy to clipboard"}
+{"lang": "tr", "cat": "ui", "text": "Bu öğeyi silmek istediğinizden emin misiniz?", "wasm": "Are you sure you want to delete this item?"}
+{"lang": "tr", "cat": "ui", "text": "Oturum aç", "wasm": "Get in"}
+{"lang": "tr", "cat": "ui", "text": "Çıkış yap", "wasm": "Check out"}
+{"lang": "tr", "cat": "ui", "text": "Parolanızı mı unuttunuz?", "wasm": "Forgot your password?"}
+{"lang": "tr", "cat": "ui", "text": "Sonuç bulunamadı", "wasm": "No results found"}
+{"lang": "tr", "cat": "ui", "text": "Yükleniyor...", "wasm": "Loading..."}
+{"lang": "tr", "cat": "ui", "text": "Daha fazla göster", "wasm": "Show more"}
+{"lang": "tr", "cat": "ui", "text": "Klavye kısayolları", "wasm": "Keyboard shortcuts"}
+{"lang": "tr", "cat": "ui", "text": "Koyu tema", "wasm": "Dark theme"}
+{"lang": "tr", "cat": "ui", "text": "Güncellemeleri denetle", "wasm": "Check updates"}
+{"lang": "tr", "cat": "ui", "text": "Güncelleme var", "wasm": "There is an update"}
+{"lang": "tr", "cat": "ui", "text": "Şimdi yeniden başlat", "wasm": "Restart now"}
+{"lang": "tr", "cat": "ui", "text": "Bir şeyler ters gitti. Lütfen daha sonra yeniden deneyin.", "wasm": "Something went wrong. Please try again later."}
+{"lang": "tr", "cat": "ui", "text": "Kaydedilmemiş değişiklikler kaybolacak.", "wasm": "Unsaved changes will disappear."}
+{"lang": "tr", "cat": "ui", "text": "Tümünü seç", "wasm": "Choose all"}
+{"lang": "tr", "cat": "ui", "text": "Gizlilik Politikası", "wasm": "Privacy Policy"}
+{"lang": "tr", "cat": "ui", "text": "İndir", "wasm": "Download"}
+{"lang": "tr", "cat": "ui", "text": "Web'de ara", "wasm": "Search on the Web"}
+{"lang": "tr", "cat": "ui", "text": "3 dosya seçildi", "wasm": "3 files selected"}
+{"lang": "tr", "cat": "ui", "text": "Sayfa 1 / 10", "wasm": "Page 1 of 10"}
+{"lang": "tr", "cat": "ui", "text": "HATA: Bağlantı zaman aşımına uğradı", "wasm": "ERROR: Connection time expired"}
+{"lang": "tr", "cat": "ui", "text": "DİKKAT!", "wasm": "ATTENTION!"}
+{"lang": "tr", "cat": "ui", "text": "merhaba", "wasm": "hello"}
+{"lang": "tr", "cat": "ui", "text": "ve", "wasm": "and"}
+{"lang": "tr", "cat": "uzun", "text": "Proje, bütçe kesintileri, yönetim değişiklikleri ve inşaatı neredeyse imkânsız hâle getiren alışılmadık derecede sert bir kış yüzünden defalarca ertelenmiş olsa da, yaklaşık on yıldır tasarım üzerinde çalışan mühendisler köprünün eninde sonunda tamamlanacağına ve bütün bölgenin ekonomisini dönüştüreceğine inanmaya devam ediyordu.", "wasm": "Although the project has been delayed several times by an unusually harsh winter that makes budget cuts, management changes and construction almost impossible, engineers who have been working on design for nearly a decade continued to believe that the bridge would eventually be completed and transformed the entire region's economy."}
+{"lang": "tr", "cat": "uzun", "text": "Yapay zekâdan söz ettiğimizde çoğu zaman insanlar gibi düşünen ve hisseden makineler hayal ediyoruz, ancak insanların her gün kullandığı sistemlerin çoğu aslında büyük miktarda veri içindeki örüntüleri tanıyan dar kapsamlı araçlardır ve eğitildikleri örneklerden farklı durumlarla karşılaştıklarında şaşırtıcı biçimlerde başarısız olabilirler.", "wasm": "When we talk about artificial intelligence, we often imagine machines that think and feel like people, but most of the systems that people use every day are actually narrow-scale tools that recognize patterns in large amounts of data, and they can fail in surprising ways when faced with different situations than the examples they are trained."}
+{"lang": "tr", "cat": "uzun", "text": "Komite, hükümetin toplu taşımaya yatırım yapmasını, eski binaların yalıtımını iyileştirmesini, daha sürdürülebilir yöntemler benimsemek isteyen çiftçileri desteklemesini ve karbon ayak izi büyük ürünlere vergi getirmesini, bunu yaparken de düşük gelirli haneleri artan fiyatlardan korumasını önerdi.", "wasm": "The Committee suggested that the government invest in public transport, improve the insulation of old buildings, support farmers who want to adopt more sustainable methods, and bring taxes to large carbon footprints, while protecting low-income households from rising prices."}
+{"lang": "tr", "cat": "uzun", "text": "Paris'teki eğitimini bitirdikten sonra İtalya ve Yunanistan'ı dolaştı, kısa bir süre İzmir'de öğretmenlik yaptı, neredeyse kimsenin okumadığı iki roman yazdı ve sonunda küçük bir balıkçı köyüne yerleşip ömrünün geri kalanını denizi resmederek, tekneleri onararak ve dinlemek isteyen herkese hikâyeler anlatarak geçirdi.", "wasm": "After completing his education in Paris, he traveled around Italy and Greece, worked as a teacher in Izmir for a short time, wrote two novels that almost no one had read, and eventually he moved to a small fishing village and painted the sea for the rest of his life, repairing boats and telling stories to everyone who wanted to listen."}
+{"lang": "tr", "cat": "kod_url", "text": "Daha fazla bilgi için https://example.com/docs?id=42&lang=tr adresini ziyaret edin.", "wasm": "For more information, visit https://example.com/docs?id=42&lang=tr."}
+{"lang": "tr", "cat": "kod_url", "text": "Proje klasöründe `npm install --save-dev typescript` komutunu çalıştırın.", "wasm": "Run the 'npm install --save-dev typescript' in the project folder."}
+{"lang": "tr", "cat": "kod_url", "text": "Yardıma ihtiyacınız olursa destek@example.org adresine e-posta gönderin.", "wasm": "If you need any help, email to destek@example.org."}
+{"lang": "tr", "cat": "kod_url", "text": "user_name değişkeni boş olmamalıdır.", "wasm": "user_name variable should not be empty."}
+{"lang": "tr", "cat": "kod_url", "text": "/etc/ssh/sshd_config dosyasını açın ve bağlantı noktasını 2222 yapın.", "wasm": "Open the /etc/ssh/sshd_config file and make the port 2222."}
+{"lang": "tr", "cat": "kod_url", "text": "const x = urunler.map((u) => u.fiyat * 1.18);", "wasm": "const x = urunler.map ((u) => u.prit * 1.18);"}
+{"lang": "tr", "cat": "kod_url", "text": "Son üç işlemeyi düzenlemek için git rebase -i HEAD~3 kullanın.", "wasm": "Use git rebase -i HEAD3 to edit the last three processes."}
+{"lang": "tr", "cat": "kod_url", "text": "Hata 404: istenen sayfa bulunamadı.", "wasm": "Error 404: the requested page was not found."}
+{"lang": "tr", "cat": "kod_url", "text": "Fiyatı 1.299,99 TL (KDV hariç).", "wasm": "The price is 1.299.99 TL (except for VAT)."}
+{"lang": "tr", "cat": "kod_url", "text": "09.00 ile 17.30 arasında +90 212 555 01 23 numarasını arayın.", "wasm": "Call +90 212 555 01 23 between 09.00 and 17.30."}
+{"lang": "tr", "cat": "kod_url", "text": "Toplantı 14 Mart 2025'te saat 10.45'te.", "wasm": "The meeting is at 10:45 on March 14, 2025."}
+{"lang": "tr", "cat": "kod_url", "text": "2.0.1 sürümü 17 hatayı düzeltiyor ve 4 yeni özellik ekliyor.", "wasm": "2.0.1 version fixes 17 bug and adds 4 new features."}
+{"lang": "tr", "cat": "kod_url", "text": "3,5 kg ağırlığında ve 20 x 30 x 15 cm ölçülerinde.", "wasm": "It weighs 3.5 kg and dimensions of 20 x 30 x 15 cm."}
+{"lang": "tr", "cat": "kod_url", "text": "Bu gece sıcaklık -5 °C'ye düşecek.", "wasm": "Tonight the temperature will drop to -5 degrees Celsius."}
+{"lang": "tr", "cat": "kod_url", "text": "if (sayac > 10) { return false; }", "wasm": "if (page > 10) return false;"}
+{"lang": "tr", "cat": "kod_url", "text": "Kullanıcıların %100'ü, %50 ihtimal, 1. sıra, 1 numaralı tercih", "wasm": "100% of users, 50% probability, 1st place, 1st choice"}
+{"lang": "tr", "cat": "emoji", "text": "Harika iş! 👍", "wasm": "Great job! s"}
+{"lang": "tr", "cat": "emoji", "text": "Seni seviyorum ❤️", "wasm": "I love you"}
+{"lang": "tr", "cat": "emoji", "text": "🎉🎉🎉 Yeni işin hayırlı olsun! 🎉🎉🎉", "wasm": "- Congratulations on your new job! s"}
+{"lang": "tr", "cat": "emoji", "text": "Yarın görüşürüz 😊 hoşça kal", "wasm": "See you tomorrow - goodbye"}
+{"lang": "tr", "cat": "emoji", "text": "👨‍👩‍👧‍👦", "wasm": "?"}
+{"lang": "tr", "cat": "emoji", "text": "Fiyat: 25 € → 19 € ✓", "wasm": "Price: 25 €"}
+{"lang": "tr", "cat": "emoji", "text": "“Akıllı tırnaklar” – ve çizgiler — sorun değil…", "wasm": "\"Smart nails\" and the lines are no problem..."}
+{"lang": "tr", "cat": "emoji", "text": "IĞDIR'DA ŞİDDETLİ YAĞIŞ BEKLENİYOR", "wasm": "VIOLENT OIL IS EXPECTED IN IGDIR"}
+{"lang": "tr", "cat": "cok_satir", "text": "Birinci satır.\nİkinci satır.\nÜçüncü satır.", "wasm": "Line one.\nSecond line.\nThird line."}
+{"lang": "tr", "cat": "cok_satir", "text": "Sevgili Ayşe,\n\nMesajın için teşekkür ederim. Haftaya yanıt vereceğim.\n\nSaygılarımla,\nMehmet", "wasm": "Dear Ayse,\n\nThank you for your message. I'll answer next week.\n\nWith respect,\nMr. Michael"}
+{"lang": "tr", "cat": "cok_satir", "text": "- Süt al\n- Dişçiyi ara\n- Elektrik faturasını öde", "wasm": "- Get milk\n- Call the dentist\n- Pay the electricity bill"}
+{"lang": "tr", "cat": "cok_satir", "text": "Başlık\n=====\n\nBiraz giriş metni. İki cümlesi var.", "wasm": "Title\n============\n\nSome introduction text. He's got two sentences."}
+{"lang": "tr", "cat": "cok_satir", "text": "  Girintili ilk satır\n    Daha derin satır\nNormale dönüş", "wasm": "  Intruded first line\n    Deeper line\nReturn to normal"}
+{"lang": "tr", "cat": "cok_satir", "text": "Merhaba. Nasılsın? İyiyim! Teşekkürler.", "wasm": "Oh, hello. Hi. How are you? I'm all right! Thank you. I'm"}
+{"lang": "tr", "cat": "cok_satir", "text": "Birkaç satıra\nbölünmüş tek\nbir cümle.", "wasm": "A few lines\nsplit single\na sentence."}
+{"lang": "tr", "cat": "cok_satir", "text": "Windows satır\r\nsonları burada.\r\nÜçüncü satır.", "wasm": "Windows Line\r\nendings here.\r\nThird line."}
+{"lang": "tr", "cat": "cok_satir", "text": "\n\nBaşta boş satırlar.", "wasm": "\n\nEmpty rows at first."}
+{"lang": "tr", "cat": "cok_satir", "text": "Sonda boş satırlar.\n\n\n", "wasm": "Empty rows in probe.\n\n\n"}
+{"lang": "tr", "cat": "cok_satir", "text": "Sütunlar\tarasında\tsekme", "wasm": "tab between pillars"}
+{"lang": "tr", "cat": "cok_satir", "text": "Prof. Dr. Kaya T.C. Sağlık Bakanlığı'nda çalışıyor. Yarın Ankara'ya gidecek.", "wasm": "Prof. Dr. Rock T.C. He works for the Ministry of Health. He's going to Ankara tomorrow."}
