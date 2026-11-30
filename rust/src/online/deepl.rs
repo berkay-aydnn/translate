@@ -1,4 +1,4 @@
-//! Karşılığı: daemon/src/engines/deepl.js
+//! Eski Node karşılığı (git b324596): daemon/src/engines/deepl.js
 //!
 //! DeepL API (kullanıcının kendi anahtarıyla). Ücretsiz anahtarlar ":fx" ile biter ve api-free uç noktasını kullanır.
 use super::{network_error, OnlineResult, SERVER_ERROR};

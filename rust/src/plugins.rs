@@ -1,4 +1,4 @@
-//! Karşılığı: daemon/src/plugins.js
+//! Eski Node karşılığı (git b324596): daemon/src/plugins.js
 use crate::{
     error::{AppError, Result},
     events::EventBus,

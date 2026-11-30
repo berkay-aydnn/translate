@@ -18,7 +18,6 @@ Translate daemon’u için KDE StatusNotifierItem (`org.kde.StatusNotifierItem`)
 - Oturum D-Bus veri yolu ve `org.kde.StatusNotifierWatcher` destekli masaüstü ortamı (KDE Plasma vb.)
 
 Eklenti `translate-cli` içindedir (`translate-cli tray`, daemon başlatır); Node.js ya da ek kurulum gerekmez.
-Bu dizindeki JavaScript dosyaları eski sürümden kalmadır; kullanılmaz.
 
 ## Nasıl açılır?
 

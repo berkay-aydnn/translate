@@ -42,7 +42,6 @@ translate-cli ocr
 # ya da daemon’un OCR sürecini doğrudan çalıştırın: translate-cli ocr-cli --notify
 ```
 
-Bu dizindeki JavaScript dosyaları eski sürümden kalmadır; kullanılmaz.
 
 ## Testler
 

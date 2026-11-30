@@ -1,4 +1,4 @@
-//! Karşılığı: daemon/src/plugin-host.js
+//! Eski Node karşılığı (git b324596): daemon/src/plugin-host.js
 //!
 //! Ayrı süreç olarak çalışan eklentileri (ör. sistem tepsisi) plugins.json'a göre başlatır/durdurur.
 //! Kapalı eklentinin süreci yoktur → hiç bellek/CPU kullanmaz.

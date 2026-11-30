@@ -1,4 +1,4 @@
-//! Karşılığı: daemon/src/history.js
+//! Eski Node karşılığı (git b324596): daemon/src/history.js
 use crate::{
     error::Result,
     jsonfile::{read_json, write_json_atomic},

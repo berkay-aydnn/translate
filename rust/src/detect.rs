@@ -1,4 +1,4 @@
-//! Karşılığı: daemon/src/engines/detect.js
+//! Eski Node karşılığı (git b324596): daemon/src/engines/detect.js
 //!
 //! Çevrimdışı mod için hafif dil tahmini. Amaç her dili tanımak değil, kurulu paketlerin kaynak
 //! dilleri arasından en olası olanı seçmektir.

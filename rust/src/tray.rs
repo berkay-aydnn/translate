@@ -1,4 +1,4 @@
-//! Karşılığı: plugins/tray. Ayrı süreç: `translate-cli tray --port=N`
+//! Eski Node karşılığı (git b324596): plugins/tray. Ayrı süreç: `translate-cli tray --port=N`
 //!
 //! KDE StatusNotifierItem + com.canonical.dbusmenu (ksni). Kayıt ve StatusNotifierWatcher yeniden
 //! başladığında (ör. plasmashell) yeniden kayıt ksni'ye aittir. ksni başarısız kaydı yinelemez ve ad

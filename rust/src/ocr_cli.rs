@@ -1,4 +1,4 @@
-//! Karşılığı: plugins/ocr. Ayrı süreç: `translate-cli ocr-cli [--notify] [--from X] [--to Y]`
+//! Eski Node karşılığı (git b324596): plugins/ocr. Ayrı süreç: `translate-cli ocr-cli [--notify] [--from X] [--to Y]`
 //!
 //! Bölge seçimi → tesseract → daemon'a POST /v1/translate → sonuç JSON'u stdout'a.
 use crate::paths::Paths;

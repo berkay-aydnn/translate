@@ -1,4 +1,4 @@
-//! Karşılığı: daemon/src/packs.js
+//! Eski Node karşılığı (git b324596): daemon/src/packs.js
 //!
 //! Dil paketleri = Mozilla'nın Firefox çevirisinde kullandığı Bergamot modelleri.
 //! Katalog Firefox Remote Settings'ten okunur; kurulu paketler packs.json dosyasında tutulur.

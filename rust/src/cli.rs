@@ -1,4 +1,4 @@
-//! Karşılığı: daemon/bin/translate-cli.js
+//! Eski Node karşılığı (git b324596): daemon/bin/translate-cli.js
 use crate::{
     config::DEFAULT_PORT,
     error::{AppError, Result},

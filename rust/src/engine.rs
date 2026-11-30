@@ -1,4 +1,4 @@
-//! Karşılığı: daemon/src/engines/bergamot.js. Modeller ayrı süreçte (`translate-cli engine-worker`) çalışır.
+//! Eski Node karşılığı (git b324596): daemon/src/engines/bergamot.js. Modeller ayrı süreçte (`translate-cli engine-worker`) çalışır.
 use crate::{
     error::{AppError, Result},
     packs::Pack,

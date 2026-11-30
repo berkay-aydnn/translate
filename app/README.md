@@ -1,6 +1,6 @@
 # Çeviri
 
-Flutter masaüstü arayüzü, çeviri daemon'una yalnızca yerel HTTP üzerinden bağlanır. Daemon'u proje kökünden `node daemon/bin/translate-cli.js daemon` ile başlatabilirsiniz.
+Flutter masaüstü arayüzü, çeviri daemon'una yalnızca yerel HTTP üzerinden bağlanır. Daemon'u proje kökünden `rust/target/release/translate-cli daemon` ile başlatabilirsiniz.
 
 ## Linux derlemesi
 

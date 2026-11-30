@@ -24,7 +24,16 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const JS_CLI = path.join(REPO_ROOT, 'daemon', 'bin', 'translate-cli.js');
+// Node sürümü depodan kaldırıldı; karşılaştırma referansı git geçmişinden geçici dizine açılır.
+const JS_REF = 'b324596';
+const JS_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'translate-compat-js-'));
+{
+  const tar = spawnSync('git', ['archive', JS_REF, 'daemon', 'plugins'], { cwd: REPO_ROOT, maxBuffer: 64 << 20 });
+  assert.equal(tar.status, 0, `Node referansı (${JS_REF}) git geçmişinde yok: ${tar.stderr}`);
+  const x = spawnSync('tar', ['-x', '-C', JS_ROOT], { input: tar.stdout });
+  assert.equal(x.status, 0, `Node referansı açılamadı: ${x.stderr}`);
+}
+const JS_CLI = path.join(JS_ROOT, 'daemon', 'bin', 'translate-cli.js');
 const RUST_CLI = path.join(REPO_ROOT, 'rust', 'target', 'release', 'translate-cli');
 const SOURCE_PACKS = path.join(os.homedir(), '.local', 'share', 'translate', 'packs');
 
@@ -53,7 +62,7 @@ export const ACCEPTED_DIFFS = {
 };
 
 const children = new Set();
-const tempDirs = [];
+const tempDirs = [JS_ROOT];
 let passed = 0;
 let failed = 0;
 const failures = [];

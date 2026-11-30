@@ -1,4 +1,4 @@
-//! Karşılığı: daemon/src/daemon.js
+//! Eski Node karşılığı (git b324596): daemon/src/daemon.js
 use crate::{
     config::{Config, DEFAULT_PORT},
     engine::{Engine, OfflineEngine},

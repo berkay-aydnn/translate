@@ -37,8 +37,6 @@ Daemon, CLI, çeviri süreci, tepsi ve OCR aynı `translate-cli` ikilisinin alt 
 | `packaging/` | RPM, DEB ve AppImage üretimi |
 | `scripts/` | Kaynak koddan kurulum/kaldırma betikleri |
 | `docs/API.md` | Daemon HTTP API'si (tüm istemciler bunu kullanır) |
-| `plugins/` | Eklenti belgeleri; içindeki JavaScript kodu eski sürümden kalmadır |
-| `daemon/` | Eski Node.js sürümü; yalnız uyumluluk testlerinde karşılaştırma için durur |
 
 ## Gereksinimler
 
@@ -207,8 +205,8 @@ Daemon dosya değişikliğini kendisi algılar, yeniden başlatmaya gerek yoktur
 | Eklenti | Ne yapar | Kaynak kullanımı |
 |---|---|---|
 | `dictionary` | **Bu sürümde kullanılamıyor**: çevrimiçi sağlayıcılar sözlük verisi sunmuyor. Ayar uyumluluk için durur. | — |
-| `tray` | Sistem tepsisinde simge gösterir: seçimi çevir, pencereyi aç, motor seçimi ([ayrıntı](plugins/tray/README.md)) | Açıkken ayrı küçük bir süreç |
-| `ocr` | Ekranın seçilen bölgesindeki yazıyı tanıyıp çevirir; `tesseract` gerekir ([ayrıntı](plugins/ocr/README.md)) | Yalnızca kullanıldığı anda |
+| `tray` | Sistem tepsisinde simge gösterir: seçimi çevir, pencereyi aç, motor seçimi ([ayrıntı](docs/plugins/tray.md)) | Açıkken ayrı küçük bir süreç |
+| `ocr` | Ekranın seçilen bölgesindeki yazıyı tanıyıp çevirir; `tesseract` gerekir ([ayrıntı](docs/plugins/ocr.md)) | Yalnızca kullanıldığı anda |
 
 ## Windows ve macOS
 
@@ -230,7 +228,6 @@ HTTP API'nin tamamı [`docs/API.md`](docs/API.md) dosyasındadır. Paket üretim
 - Bu proje: [MIT](LICENSE).
 - Çevrimdışı motor `fxtranslate`: MPL-2.0. Paketler lisans metnini, kaynak adresini, Rust bağımlılıklarının lisans listesini
   ve Flutter `NOTICES` dosyasını içerir.
-- `daemon/vendor/bergamot/` (yalnız eski sürüm): [bergamot-translator](https://github.com/browsermt/bergamot-translator), MPL-2.0.
 - Çeviri modelleri Mozilla tarafından yayımlanır ve kurulum sırasında Mozilla'nın sunucusundan indirilir. Depoya ve paketlere dahil değildir.
   Lisans koşulları için [mozilla/firefox-translations-models](https://github.com/mozilla/firefox-translations-models) deposuna bakın.
 - Önceki sürümdeki anahtarsız (resmî olmayan) Google Translate uç noktası kaldırılmıştır. Çevrimiçi çeviri yalnız resmî

@@ -1,4 +1,4 @@
-//! Karşılığı: daemon/src/translator.js
+//! Eski Node karşılığı (git b324596): daemon/src/translator.js
 //!
 //! Motor seçimi:
 //!   auto    → seçili sağlayıcının (Google Cloud/DeepL) anahtarı varsa çevrimiçi; yoksa ya da hata olursa yerel model

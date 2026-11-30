@@ -1,4 +1,4 @@
-//! Karşılığı: daemon/src/server.js — iş parçacığı başına bağlantı, httparse, SSE.
+//! Eski Node karşılığı (git b324596): daemon/src/server.js — iş parçacığı başına bağlantı, httparse, SSE.
 //!
 //! Yalnızca 127.0.0.1'de dinleyen JSON HTTP API + Server-Sent Events. Tarayıcıdaki web sayfalarının bu API'yi
 //! kullanamaması için Origin başlığı olan istekler ve beklenmeyen Host başlıkları reddedilir (DNS rebinding / CSRF).

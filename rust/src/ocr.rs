@@ -1,4 +1,4 @@
-//! Karşılığı: daemon/src/ocr.js
+//! Eski Node karşılığı (git b324596): daemon/src/ocr.js
 //!
 //! OCR eklentisi köprüsü. Asıl iş `ocr_cli` modülündedir (bölge seçimi → tesseract → POST /v1/translate).
 //! Daemon aynı binary'yi `ocr-cli` argümanıyla yalnızca istek geldiğinde ve eklenti açıksa ayrı süreç

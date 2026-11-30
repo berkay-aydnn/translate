@@ -1,4 +1,4 @@
-//! Karşılığı: daemon/src/platform/{linux,run}.js (yalnız Linux)
+//! Eski Node karşılığı (git b324596): daemon/src/platform/{linux,run}.js (yalnız Linux)
 use crate::{
     error::{AppError, Result},
     paths::Paths,
