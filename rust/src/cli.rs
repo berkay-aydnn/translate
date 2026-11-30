@@ -39,7 +39,7 @@ Kullanım:
   translate-cli config set <anahtar> <değer>
   translate-cli history [n]              Son çeviriler
   translate-cli setup [seçenekler]       Kullanıcı kurulumu: servis, kısayol, KWin kuralı
-      --shortcut Alt+Q  --no-service  --no-shortcut  --dry-run  --remove
+      --shortcut Alt+Q  --ocr-shortcut Alt+Shift+Q  --no-service  --no-shortcut  --dry-run  --remove
 ";
 
 const API_TIMEOUT: Duration = Duration::from_secs(30);
@@ -966,6 +966,9 @@ mod tests {
         assert!(notes().is_empty());
         call(|_| (500, r#"{"error":{"message":"Bozuk"}}"#.into()), &["ocr"]);
         assert_eq!(notes(), [("Ekrandan çeviri yapılamadı".to_string(), "Bozuk".to_string())]);
+        // Eklenti kapalıyken kısayola basılırsa kullanıcı nedenini bildirimde görür.
+        call(|_| (409, r#"{"error":{"message":"Eklentiler'den açın","code":"plugin_disabled"}}"#.into()), &["ocr"]);
+        assert_eq!(notes(), [("Ekrandan çeviri yapılamadı".to_string(), "Eklentiler'den açın".to_string())]);
     }
 
     #[test]

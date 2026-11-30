@@ -64,7 +64,7 @@ impl OcrBridge {
     /// `cancelled`: isteği yapan gitti mi; gittiyse bölge seçimi kapatılır (yoksa 120 sn meşgul kalır).
     pub fn translate(&self, body: &Value, cancelled: &dyn Fn() -> bool) -> Result<Value> {
         if !(self.enabled)() {
-            return Err(AppError::new(409, "plugin_disabled", "Ekrandan çeviri eklentisi kapalı. Ayarlar → Eklentiler bölümünden açın."));
+            return Err(AppError::new(409, "plugin_disabled", "Ekrandan çeviri kapalı. Çeviri uygulamasını açıp 'Eklentiler' bölümünden Ekrandan çeviri'yi açın."));
         }
         if self.running.swap(true, Ordering::SeqCst) {
             return Err(AppError::new(409, "ocr_busy", "Ekrandan çeviri zaten sürüyor"));

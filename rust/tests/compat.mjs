@@ -58,6 +58,8 @@ export const ACCEPTED_DIFFS = {
   statusOnline: 'Rust status.online, seçili sağlayıcının anahtarı yoksa ya da engine offline ise false döner (çevrimiçi çeviri yapılamaz); JS anahtarsız uç noktayı kullandığından true der.',
   onlyRustNoApiKey: 'engine:"online" ve anahtar yokken Rust 400 no_api_key döner; JS anahtarsız uç noktaya istek atacağından yalnız Rust sınanır.',
   setupCommand: 'translate-cli setup yalnız Rust sürümünde var (paketli kurulumda kullanıcı servisi, kısayol ve KWin kuralı; JS bunu scripts/install-linux.sh ile yapardı). Yardım metnindeki iki setup satırı karşılaştırmadan önce çıkarılır.',
+  ocrDisabledMessage: 'Kısayoldan bildirim olarak da gösterildiği için kapalı OCR eklentisinin iletisi Rust\'ta nereden açılacağını söyler (kod ve durum aynı).',
+  shortcutRoutes: '/v1/shortcuts*, /v1/ocr/languages ve SSE "shortcuts" olayı yalnız Rust sürümünde var; e2e.rs sahte araçlarla sınar.',
   cliDaemonStart: 'ensureDaemon test edilmez; tüm uyumluluk testleri önceden başlatılmış daemon üstünden yürür.',
 };
 
@@ -118,6 +120,8 @@ function cleanEnv(home, port) {
   // Gerçek pano/pencere/bildirim araçlarına dokunulmasın.
   env.DISPLAY = '';
   env.WAYLAND_DISPLAY = '';
+  // Gerçek masaüstünün kısayollarına hiç sorulmasın.
+  env.XDG_CURRENT_DESKTOP = '';
   return env;
 }
 
@@ -790,10 +794,13 @@ async function runCompatSuite() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: 123 }),
       });
-      await compareApi(jsD, rustD, 'POST /ocr-translate disabled 409', 'POST', '/v1/ocr-translate', {
-        headers: { 'Content-Type': 'application/json' },
-        body: '{}',
-      });
+      // ACCEPTED_DIFFS.ocrDisabledMessage
+      for (const d of [jsD, rustD]) {
+        const r = await rawHttp(d.port, 'POST', '/v1/ocr-translate', { body: '{}' });
+        assert.equal(r.status, 409);
+        assert.equal(r.json.error.code, 'plugin_disabled');
+        if (d === rustD) assert.match(r.json.error.message, /'Eklentiler' bölümünden/);
+      }
     });
 
     await test('GET/DELETE /v1/history, SSE history olayı ve history.json', async () => {
@@ -925,7 +932,7 @@ async function runCompatSuite() {
       // ACCEPTED_DIFFS.setupCommand
       const setupHelp =
         '  translate-cli setup [seçenekler]       Kullanıcı kurulumu: servis, kısayol, KWin kuralı\n' +
-        '      --shortcut Alt+Q  --no-service  --no-shortcut  --dry-run  --remove\n';
+        '      --shortcut Alt+Q  --ocr-shortcut Alt+Shift+Q  --no-service  --no-shortcut  --dry-run  --remove\n';
       const withoutSetupHelp = (stdout) => {
         assert.ok(stdout.includes(setupHelp), 'Rust yardım metninde setup satırları bekleniyordu');
         return stdout.replace(setupHelp, '');
