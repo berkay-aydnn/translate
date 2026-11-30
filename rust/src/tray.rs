@@ -30,7 +30,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_RESPONSE: u64 = 1024 * 1024;
 /// Daha uzun SSE satırları kırpılır; `config` olayı bunun çok altındadır.
 const MAX_SSE: usize = 64 * 1024;
-const STACK: usize = 128 * 1024;
+/// 128 KB, derin JSON ayrıştırırken hata ayıklama derlemesinde taşıyordu.
+const STACK: usize = 512 * 1024;
 /// zbus bağlantı kurulumu derin yığın kullanır (hata ayıklama derlemesinde 128 KB taşıyor).
 const KEEPER_STACK: usize = 2 * 1024 * 1024;
 
