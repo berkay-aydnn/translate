@@ -34,8 +34,8 @@ Dosyayı oluşturup aşağıdaki ayarı ekleyin. Dosya zaten varsa diğer eklent
 ## Kısayol
 
 `translate-cli setup` KDE ve GNOME'da **Alt+Shift+Q** kısayolunu atar (`--ocr-shortcut` ile değiştirilebilir). Tuş doluysa atama
-yapılmaz ve uyarı verilir; kısayolu uygulamanın ayarlarından seçebilirsiniz. Eklenti kapalıyken kısayola basılırsa bildirim,
-*Eklentiler* bölümünden açmanızı söyler.
+yapılmaz ve uyarı verilir; kısayolu uygulamanın ayarlarından seçebilirsiniz. Sonuç Alt+Q'daki gibi panelde açılır
+(arayüz kurulu değilse bildirim gelir). Eklenti kapalıyken basılırsa panel *Eklentiler* bölümünü açmayı önerir.
 
 Diğer masaüstlerinde ya da elle eklemek isterseniz (KDE örneği):
 

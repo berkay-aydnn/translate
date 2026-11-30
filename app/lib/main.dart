@@ -49,16 +49,46 @@ int resolveTab(List<String> args) {
   return 0;
 }
 
+/// Panelin ilk isteği: `--ocr-file=` varsa ekrandan okunan metin (ya da hata), yoksa seçili metin.
+/// Dosya bir kez okunup silinir.
+Future<Translation> Function() popupRequest(DaemonClient api, List<String> args) {
+  const prefix = '--ocr-file=';
+  final path = args.where((a) => a.startsWith(prefix)).firstOrNull?.substring(prefix.length);
+  if (path == null) return api.translateSelection;
+  DaemonException failure = const DaemonException('ocr_failed', 'Ekrandan okunan metin alınamadı.');
+  try {
+    final file = File(path);
+    final Object? content = jsonDecode(file.readAsStringSync());
+    file.deleteSync();
+    switch (content) {
+      case {'text': final String text}:
+        return () => api.translate(text, source: 'ocr');
+      case {'error': {'code': final String code, 'message': final String message}}:
+        failure = DaemonException(code, message);
+    }
+  } on FileSystemException {
+    // Aşağıdaki hata gösterilir.
+  } on FormatException {
+    // Aşağıdaki hata gösterilir.
+  }
+  // Yeniden denemede bölge baştan seçilir.
+  var first = true;
+  return () {
+    if (!first) return api.ocr();
+    first = false;
+    return Future.error(failure);
+  };
+}
+
 Future<void> main(List<String> args) async {
   final popup = args.contains('--popup');
   WidgetsFlutterBinding.ensureInitialized();
   final api = DaemonClient(resolvePort(args));
-  final initial = popup
-      ? api.translateSelection().then<Object>(
-          (value) => value,
-          onError: (Object error) => error,
-        )
-      : null;
+  final request = popup ? popupRequest(api, args) : null;
+  final initial = request?.call().then<Object>(
+    (value) => value,
+    onError: (Object error) => error,
+  );
   final title = popup ? 'Çeviri Popup' : 'Çeviri';
   if (!Platform.isLinux) {
     final window = WindowManager.instance.getCurrent();
@@ -79,7 +109,7 @@ Future<void> main(List<String> args) async {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       home: popup
-          ? TranslationPopup(api: api, initial: initial!)
+          ? TranslationPopup(api: api, initial: initial!, request: request!)
           : MainWindow(api: api, initialTab: resolveTab(args)),
     ),
   );

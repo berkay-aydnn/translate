@@ -22,7 +22,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const USAGE: &str = "Kullanım: translate-cli ocr-cli [--notify] [--from <dil>] [--to <dil>]";
+const USAGE: &str = "Kullanım: translate-cli ocr-cli [--notify] [--text-only] [--from <dil>] [--to <dil>]";
 const INSTALL_TESSERACT: &str = "Fedora: sudo dnf install tesseract tesseract-langpack-eng tesseract-langpack-tur";
 const DISABLED: &str = "Ayarlardan OCR'ı açın.";
 const DEFAULT_PORT: u64 = 47321;
@@ -100,6 +100,7 @@ fn say(mut stream: impl Write, text: &str) {
 struct Options {
     help: bool,
     notify: bool,
+    text_only: bool,
     from: Option<String>,
     to: Option<String>,
 }
@@ -123,15 +124,15 @@ fn parse_args(args: &[String]) -> std::result::Result<Options, String> {
                 None => (long, None),
             };
             match name {
-                "help" | "notify" => {
+                "help" | "notify" | "text-only" => {
                     if inline.is_some() {
-                        let shown = if name == "help" { "-h, --help" } else { "--notify" };
+                        let shown = if name == "help" { "-h, --help".into() } else { format!("--{name}") };
                         return Err(format!("Option '{shown}' does not take an argument"));
                     }
-                    if name == "help" {
-                        options.help = true;
-                    } else {
-                        options.notify = true;
+                    match name {
+                        "help" => options.help = true,
+                        "notify" => options.notify = true,
+                        _ => options.text_only = true,
                     }
                 }
                 "from" | "to" => {
@@ -630,6 +631,12 @@ fn execute(options: &Options) -> Step<()> {
     check_signal()?;
     if text.is_empty() {
         return Err("Seçilen bölgede metin bulunamadı.".into());
+    }
+
+    // Çeviriyi açılan panel kendisi ister.
+    if options.text_only {
+        say(io::stdout(), &json!({ "text": text }).to_string());
+        return Ok(());
     }
 
     let mut payload = Map::new();

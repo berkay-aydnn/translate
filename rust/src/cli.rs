@@ -12,7 +12,10 @@ use std::{
     fs,
     io::{self, IsTerminal, Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpStream},
-    os::unix::{ffi::OsStrExt, process::CommandExt},
+    os::{
+        fd::AsRawFd,
+        unix::{ffi::OsStrExt, fs::OpenOptionsExt, process::CommandExt},
+    },
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
@@ -502,11 +505,34 @@ impl Cli<'_> {
     fn popup(&mut self) -> Result<i32> {
         self.ensure_daemon()?;
         let Some(bin) = self.find_popup_binary() else { return self.notify_selection() };
+        self.show_popup(&bin, None)
+    }
+
+    fn show_popup(&self, bin: &Path, extra: Option<String>) -> Result<i32> {
         let pid_file = self.paths.data_dir.join("popup.pid");
+        // Aynı anda gelen iki basış iki panel bırakmasın: kapat, aç, yaz adımları tek seferde yapılır.
+        let lock = fs::File::create(self.paths.data_dir.join("popup.lock"))?;
+        // SAFETY: açık ve geçerli bir dosya tanıtıcısı; kilit dosya kapanınca bırakılır.
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) };
         close_previous_popup(&pid_file);
-        let pid = (self.spawn_window)(&bin, &["--popup".to_string(), self.port_arg()])?;
+        let mut args = vec!["--popup".to_string(), self.port_arg()];
+        args.extend(extra);
+        let pid = (self.spawn_window)(bin, &args)?;
         fs::write(pid_file, pid.to_string())?;
         Ok(0)
+    }
+
+    /// Okunan metni ya da hatayı panele yalnız sahibinin okuyabildiği dosyayla verir (komut satırı herkese açıktır).
+    /// Panel dosyayı okuyunca siler.
+    fn show_ocr_popup(&self, bin: &Path, content: &Value) -> Result<i32> {
+        let file = self.paths.data_dir.join(format!("ocr-{}.json", std::process::id()));
+        let _ = fs::remove_file(&file);
+        fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&file)?.write_all(content.to_string().as_bytes())?;
+        let shown = self.show_popup(bin, Some(format!("--ocr-file={}", file.display())));
+        if shown.is_err() {
+            let _ = fs::remove_file(&file);
+        }
+        shown
     }
 
     fn open(&mut self) -> Result<i32> {
@@ -520,20 +546,28 @@ impl Cli<'_> {
 
     fn ocr(&mut self) -> Result<i32> {
         self.ensure_daemon()?;
-        match self.api("POST", "/ocr-translate", Some(&json!({})), Duration::from_secs(130)) {
-            Ok(r) => {
+        let popup = self.find_popup_binary();
+        let body = json!({ "shortcut": true, "textOnly": popup.is_some() });
+        match (self.api("POST", "/ocr-translate", Some(&body), Duration::from_secs(130)), popup) {
+            (Ok(r), Some(bin)) => self.show_ocr_popup(&bin, &json!({ "text": field(&r, "text") })),
+            (Ok(r), None) => {
                 let title = format!("Ekrandan çeviri ({} → {})", field(&r, "from"), field(&r, "to"));
                 let translation = field(&r, "translation");
                 (self.notify)(&title, &translation);
                 self.line(&translation);
                 Ok(0)
             }
-            Err(e) => {
+            (Err(e), popup) => {
                 // Kısayola art arda basılırsa ilk seçim sürer; fazladan basışlar sessizce yok sayılır.
                 if e.code == "ocr_busy" {
                     return Ok(0);
                 }
-                if e.code != "ocr_cancelled" {
+                if e.code == "ocr_cancelled" {
+                    return Err(e);
+                }
+                if let Some(bin) = popup {
+                    self.show_ocr_popup(&bin, &json!({ "error": { "code": e.code, "message": e.message } }))?;
+                } else {
                     (self.notify)("Ekrandan çeviri yapılamadı", &e.message);
                 }
                 Err(e)
@@ -818,6 +852,9 @@ mod tests {
     fn call(route: fn(&str) -> (u16, String), args: &[&str]) -> (i32, String, String, Vec<Request>) {
         let (port, log) = fake_daemon(route);
         let home = tempfile::tempdir().unwrap();
+        // Makinede kurulu gerçek arayüz bulunup açılmasın.
+        fs::create_dir_all(home.path().join("config")).unwrap();
+        fs::write(home.path().join("config/config.json"), r#"{"popupCommand":"/yok/ui"}"#).unwrap();
         let (code, out, err) = cli_run(port, home.path(), args, false);
         let requests = log.lock().unwrap().clone();
         (code, out, err, requests)
@@ -964,7 +1001,7 @@ mod tests {
         assert_eq!(notes(), [("Çeviri yapılamadı".to_string(), "Seçim yok".to_string())]);
 
         let (code, out, _, req) = call(|_| ok(RESULT), &["ocr"]);
-        assert_eq!((code, out.as_str(), req[0].body.as_str()), (0, "selam\n", "{}"));
+        assert_eq!((code, out.as_str(), req[0].body.as_str()), (0, "selam\n", r#"{"shortcut":true,"textOnly":false}"#));
         assert_eq!(notes()[0].0, "Ekrandan çeviri (en → tr)");
 
         let (code, _, err, _) =
@@ -1008,6 +1045,23 @@ mod tests {
         }
         lines.sort();
         assert_eq!(lines, [format!("--popup --port={port}"), format!("--port={port}")]);
+
+        // OCR sonucu bildirim yerine panelde açılır.
+        notes();
+        fs::remove_file(&got).unwrap();
+        let (ocr_port, requests) = fake_daemon(|_| ok(r#"{"text":"Hello"}"#));
+        assert_eq!(cli_run(ocr_port, home.path(), &["ocr"], false).0, 0);
+        assert!(requests.lock().unwrap().iter().any(|r| r.body == r#"{"shortcut":true,"textOnly":true}"#));
+        let file = home.path().join(format!("data/ocr-{}.json", std::process::id()));
+        assert_eq!(fs::read_to_string(&file).unwrap(), r#"{"text":"Hello"}"#);
+        let start = Instant::now();
+        let mut line = String::new();
+        while line.is_empty() && start.elapsed() < Duration::from_secs(3) {
+            thread::sleep(Duration::from_millis(20));
+            line = fs::read_to_string(&got).unwrap_or_default();
+        }
+        assert_eq!(line.trim(), format!("--popup --port={ocr_port} --ocr-file={}", file.display()));
+        assert!(notes().is_empty());
 
         fs::write(home.path().join("config/config.json"), r#"{"popupCommand":"/yok/ui"}"#).unwrap();
         let (code, _, err) = cli_run(port, home.path(), &["open"], false);

@@ -36,7 +36,7 @@ Daemon yalnızca `http://127.0.0.1:<port>/v1` adresinde dinler. Varsayılan port
 ## Uç noktalar
 
 ### `GET /health`
-`{ "ok": true, "name": "translate-daemon", "version": "0.2.0", "api": 1, "pid": 123 }`
+`{ "ok": true, "name": "translate-daemon", "version": "0.2.1", "api": 1, "pid": 123 }`
 
 ### `GET /status`
 Sürüm, bellek, `online` (bool), `lastOnlineError`, `offlineEngineLoaded`, `offlineModelsInMemory`, `packs` (id listesi),
@@ -167,10 +167,14 @@ Olaylar (`event:` adı → `data:` JSON):
 25 saniyede bir `: ping` yorum satırı gelir.
 
 ### `POST /ocr-translate` (`ocr` eklentisi açıkken)
-İstek: `{ "from"?: "...", "to"?: "..." }`. Daemon `translate-cli ocr-cli` sürecini o anda başlatır: kullanıcı ekrandan bölge
+İstek: `{ "from"?: "...", "to"?: "...", "textOnly"?: bool, "shortcut"?: bool }`. Daemon `translate-cli ocr-cli` sürecini o anda başlatır: kullanıcı ekrandan bölge
 seçer (Spectacle / grim+slurp / maim), Tesseract yazıyı tanır, CLI `POST /translate` ile çevirir. Yanıt `TranslationResult` (`source: "ocr"`).
 Hatalar: **409** `plugin_disabled` (eklenti kapalı) / `ocr_busy`, **400** `ocr_cancelled` (bölge seçilmedi), **422** `ocr_failed`
 (Tesseract yok, metin bulunamadı…), **504** `ocr_timeout` (120 sn). Kullanıcı bölge seçerken yanıt gecikir; istemci zaman aşımı ≥ 130 sn olmalı.
+
+- `textOnly: true`: metin okunur ama çevrilmez; yanıt `{ "text": "...", "source": "ocr" }`.
+- `shortcut: true`: art arda basışlara dayanıklı kip. Seçim sürerken ya da bittikten sonraki 0,7 sn içinde gelen istek `ocr_busy`
+  alır; seçim 3 sn'den uzun sürdüyse (ör. seçim aracı takıldıysa) eskisi `ocr_cancelled` ile kapatılıp yenisi başlatılır.
 
 ### `POST /shutdown` → daemon'u kapatır.
 
@@ -179,4 +183,6 @@ Hatalar: **409** `plugin_disabled` (eklenti kapalı) / `ocr_busy`, **400** `ocr_
 1. Kullanıcı kısayola basar → masaüstü `translate-cli popup` komutunu çalıştırır.
 2. CLI daemon'u (çalışmıyorsa) başlatır, önceki popup'ı kapatır ve `translate_app --popup --port=<port>` sürecini başlatır.
 3. Popup açılır açılmaz `POST /translate-selection` çağırır ve sonucu gösterir.
+   Ekrandan çeviride (`translate-cli ocr`) önce bölge okunur, sonra panel `--ocr-file=<yol>` ile açılır: dosyada
+   `{ "text": ... }` ya da `{ "error": { "code", "message" } }` vardır; panel okuyup siler ve metni `POST /translate` ile çevirir.
 4. Flutter arayüzü kurulu değilse CLI çeviriyi masaüstü bildirimi olarak gösterir.

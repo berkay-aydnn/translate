@@ -16,6 +16,7 @@ String languageName(String code) => code == 'auto' ? 'Otomatik algıla' : (langu
     'no_pack' => packs('Bu çeviri için gereken çevrimdışı dil paketi kurulu değil.'),
     'unavailable' => packs('Çevrimiçi çeviri yapılamadı ve gereken dil paketi kurulu değil.'),
     'no_api_key' => (message: 'Çevrimiçi çeviri için API anahtarı gerekli.', action: 'Ayarları aç', tab: 4, tabName: 'ayarlar'),
+    'plugin_disabled' => (message: 'Ekrandan çeviri kapalı.', action: 'Eklentileri aç', tab: 3, tabName: 'eklentiler'),
     _ => null,
   };
 }

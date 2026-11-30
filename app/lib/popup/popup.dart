@@ -22,9 +22,12 @@ Future<void> _openMainWindow(int port, String tab) async {
 }
 
 class TranslationPopup extends StatefulWidget {
-  const TranslationPopup({super.key, required this.api, required this.initial});
+  const TranslationPopup({super.key, required this.api, required this.initial, required this.request});
   final DaemonClient api;
   final Future<Object> initial;
+
+  /// "Yeniden dene" ile tekrarlanacak ilk istek.
+  final Future<Translation> Function() request;
 
   @override
   State<TranslationPopup> createState() => _TranslationPopupState();
@@ -49,7 +52,7 @@ class _TranslationPopupState extends State<TranslationPopup> {
       if (event is WindowBlurredEvent && _focused && !_ocrActive && !_opening) exit(0);
     });
     _focused = WindowManager.instance.getCurrent()?.isFocused ?? false;
-    _retry = widget.api.translateSelection;
+    _retry = widget.request;
     unawaited(
       _translate(() async {
         final value = await widget.initial;

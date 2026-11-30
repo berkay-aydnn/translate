@@ -15,7 +15,7 @@ use std::{
     process::{Child, Command, ExitStatus, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Mutex,
+        mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError,
     },
     thread,
     time::{Duration, Instant},
@@ -29,6 +29,12 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 const KILL_GRACE: Duration = Duration::from_secs(3);
 /// Süreç bittiği halde borular (ör. torun süreç yüzünden) kapanmazsa beklenecek süre.
 const DRAIN_GRACE: Duration = Duration::from_secs(1);
+/// Seçim bu kadar sürdükten sonra kısayola yeniden basılırsa (ör. seçim aracı takıldıysa) baştan başlatılır.
+const RESTART_AFTER: Duration = Duration::from_secs(3);
+/// Seçim bittikten hemen sonra gelen basış, sırada birikmiş eski basıştır; yok sayılır.
+const COOLDOWN: Duration = Duration::from_millis(700);
+/// Yerine yenisi başlatılan seçimin kapanması için beklenecek süre (KILL_GRACE'ten uzun).
+const REPLACE_WAIT: Duration = Duration::from_secs(5);
 const MAX_OUTPUT: usize = 4 << 20;
 
 pub struct OcrBridge {
@@ -38,14 +44,67 @@ pub struct OcrBridge {
     /// `ocr-cli`den önceki argümanlar (yalnız testlerde dolu).
     prefix: Vec<OsString>,
     timeout: Duration,
-    running: AtomicBool,
+    slot: Slot,
 }
 
-/// Aynı anda tek bölge seçimi; her çıkış yolunda bırakılır.
-struct Busy<'a>(&'a AtomicBool);
+/// Aynı anda tek bölge seçimi.
+#[derive(Default)]
+struct Slot {
+    state: Mutex<SlotState>,
+    freed: Condvar,
+}
+
+#[derive(Default)]
+struct SlotState {
+    /// Süren seçimin başlangıcı ve durdurma bayrağı.
+    active: Option<(Instant, Arc<AtomicBool>)>,
+    ended: Option<Instant>,
+}
+
+impl Slot {
+    fn lock(&self) -> MutexGuard<'_, SlotState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `shortcut`: basışlar tekrarlanabilir ve masaüstü onları geciktirip topluca iletebilir.
+    fn acquire(&self, shortcut: bool) -> Option<Busy<'_>> {
+        let mut state = self.lock();
+        match &state.active {
+            Some((since, stop)) => {
+                if !shortcut || since.elapsed() < RESTART_AFTER {
+                    return None;
+                }
+                stop.store(true, Ordering::SeqCst);
+                state = self
+                    .freed
+                    .wait_timeout_while(state, REPLACE_WAIT, |s| s.active.is_some())
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
+                if state.active.is_some() {
+                    return None;
+                }
+            }
+            None if shortcut && state.ended.is_some_and(|t| t.elapsed() < COOLDOWN) => return None,
+            None => {}
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        state.active = Some((Instant::now(), stop.clone()));
+        Some(Busy { slot: self, stop })
+    }
+}
+
+/// Yuva her çıkış yolunda bırakılır.
+struct Busy<'a> {
+    slot: &'a Slot,
+    stop: Arc<AtomicBool>,
+}
 impl Drop for Busy<'_> {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+        let mut state = self.slot.lock();
+        state.active = None;
+        state.ended = Some(Instant::now());
+        drop(state);
+        self.slot.freed.notify_all();
     }
 }
 
@@ -57,7 +116,7 @@ impl OcrBridge {
             program: SELF_EXE.into(),
             prefix: Vec::new(),
             timeout: TIMEOUT,
-            running: AtomicBool::new(false),
+            slot: Slot::default(),
         }
     }
 
@@ -66,14 +125,22 @@ impl OcrBridge {
         if !(self.enabled)() {
             return Err(AppError::new(409, "plugin_disabled", "Ekrandan çeviri kapalı. Çeviri uygulamasını açıp 'Eklentiler' bölümünden Ekrandan çeviri'yi açın."));
         }
-        if self.running.swap(true, Ordering::SeqCst) {
+        let flag = |key: &str| body.get(key).and_then(Value::as_bool).unwrap_or(false);
+        let Some(busy) = self.slot.acquire(flag("shortcut")) else {
             return Err(AppError::new(409, "ocr_busy", "Ekrandan çeviri zaten sürüyor"));
+        };
+        let mut args = language_args(body);
+        if flag("textOnly") {
+            args.push("--text-only".into());
         }
-        let _busy = Busy(&self.running);
+        let stopped = || busy.stop.load(Ordering::SeqCst);
 
         let run = self
-            .run_cli(&language_args(body), cancelled)
+            .run_cli(&args, &|| stopped() || cancelled())
             .map_err(|e| AppError::new(500, "ocr_failed", format!("OCR başlatılamadı: {e}")))?;
+        if run.timed_out && stopped() {
+            return Err(AppError::new(400, "ocr_cancelled", "Yeni bir bölge seçimi başlatıldı"));
+        }
         interpret(run)
     }
 
@@ -305,7 +372,7 @@ mod tests {
             program: "/bin/sh".into(),
             prefix: vec![dir.path().join(ENTRY).into()],
             timeout: Duration::from_secs(10),
-            running: AtomicBool::new(false),
+            slot: Slot::default(),
         };
         (dir, bridge)
     }
@@ -464,5 +531,33 @@ mod tests {
             assert_eq!(first.join().unwrap().unwrap(), json!({ "source": "ocr" }));
         });
         assert!(bridge.translate(&json!({}), &|| false).is_ok());
+    }
+
+    #[test]
+    fn shortcut_repeats() {
+        let press = json!({ "shortcut": true, "textOnly": true });
+        let (dir, bridge) = bridge(r#"printf '{"args":"%s"}\n' "$*""#);
+        assert_eq!(bridge.translate(&press, &|| false).unwrap()["args"], "ocr-cli --text-only");
+        // Birikip seçimden hemen sonra gelen basış yeni seçim açmaz; düğme ve sonraki basış açar.
+        assert_eq!(bridge.translate(&press, &|| false).unwrap_err().code, "ocr_busy");
+        assert!(bridge.translate(&json!({}), &|| false).is_ok());
+        bridge.slot.lock().ended = Instant::now().checked_sub(COOLDOWN);
+        assert!(bridge.translate(&press, &|| false).is_ok());
+
+        // Takılan seçim: taze iken basış yok sayılır, RESTART_AFTER sonrası yerine yenisi açılır.
+        bridge.slot.lock().ended = None;
+        fs::write(dir.path().join(ENTRY), format!("if mkdir '{0}/ilk'; then exec sleep 30; fi; echo '{{}}'", dir.path().display())).unwrap();
+        thread::scope(|s| {
+            let first = s.spawn(|| bridge.translate(&press, &|| false));
+            let end = Instant::now() + Duration::from_secs(5);
+            while !dir.path().join("ilk").exists() {
+                assert!(Instant::now() < end);
+                thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(bridge.translate(&press, &|| false).unwrap_err().code, "ocr_busy");
+            bridge.slot.lock().active.as_mut().unwrap().0 = Instant::now().checked_sub(RESTART_AFTER).unwrap();
+            assert!(bridge.translate(&press, &|| false).is_ok());
+            assert_eq!(first.join().unwrap().unwrap_err().code, "ocr_cancelled");
+        });
     }
 }

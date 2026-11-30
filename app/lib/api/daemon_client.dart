@@ -304,11 +304,12 @@ class DaemonClient {
     String? from,
     String? to,
     String? engine,
+    String? source,
   }) async => Translation.fromJson(
     await _request(
       'POST',
       '/translate',
-      body: {'text': text, 'from': ?from, 'to': ?to, 'engine': ?engine},
+      body: {'text': text, 'from': ?from, 'to': ?to, 'engine': ?engine, 'source': ?source},
     ),
   );
   Future<Translation> translateSelection({String? to, String? engine}) async =>
