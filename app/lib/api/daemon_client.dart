@@ -68,6 +68,48 @@ typedef PluginInfo = ({
   bool enabled,
   String languages,
 });
+typedef ShortcutItem = ({
+  String id,
+  String label,
+  String keys,
+  String defaultKeys,
+});
+
+/// `GET /v1/shortcuts` ve SSE `shortcuts` gövdesi.
+typedef ShortcutState = ({
+  bool supported,
+  String desktop,
+  String? reason,
+  List<ShortcutItem> items,
+});
+typedef ShortcutCheck = ({
+  bool ok,
+  String normalized,
+  ({String app, String action})? conflict,
+  String? warning,
+});
+
+ShortcutState readShortcuts(Json json) => (
+  supported: json['supported'] == true,
+  desktop: json['desktop'] as String? ?? 'other',
+  reason: json['reason'] as String?,
+  items: [
+    for (final item in _objects(json['items']))
+      (
+        id: item['id'] as String,
+        label: item['label'] as String? ?? item['id'] as String,
+        keys: item['keys'] as String? ?? '',
+        defaultKeys: item['default'] as String? ?? '',
+      ),
+  ],
+);
+
+typedef OcrLanguages = ({
+  List<String> installed,
+  List<String> selected,
+  bool tesseract,
+});
+
 typedef DaemonStatus = ({
   String version,
   num memoryMB,
@@ -136,6 +178,11 @@ class DaemonConfig {
       engine = json['engine'] as String,
       onlineProvider = json['onlineProvider'] as String,
       deeplApiKey = json['deeplApiKey'] as String? ?? '',
+      googleApiKey = json['googleApiKey'] as String? ?? '',
+      hasDeeplApiKey =
+          json['hasDeeplApiKey'] as bool? ??
+          (json['deeplApiKey'] as String? ?? '').isNotEmpty,
+      hasGoogleApiKey = json['hasGoogleApiKey'] as bool?,
       onlineTimeoutMs = json['onlineTimeoutMs'] as int,
       offlineIdleUnloadSeconds = json['offlineIdleUnloadSeconds'] as int,
       historyLimit = json['historyLimit'] as int;
@@ -144,7 +191,12 @@ class DaemonConfig {
       alternateLanguage,
       engine,
       onlineProvider,
-      deeplApiKey;
+      deeplApiKey,
+      googleApiKey;
+  final bool hasDeeplApiKey;
+
+  /// `null`: eski daemon, Google Cloud anahtarını desteklemiyor.
+  final bool? hasGoogleApiKey;
   final int onlineTimeoutMs, offlineIdleUnloadSeconds, historyLimit;
 
   Json get fields => {
@@ -153,6 +205,7 @@ class DaemonConfig {
     'engine': engine,
     'onlineProvider': onlineProvider,
     'deeplApiKey': deeplApiKey,
+    'googleApiKey': googleApiKey,
     'onlineTimeoutMs': onlineTimeoutMs,
     'offlineIdleUnloadSeconds': offlineIdleUnloadSeconds,
     'historyLimit': historyLimit,
@@ -221,7 +274,8 @@ class DaemonClient {
       if (status < 200 || status >= 300) {
         final error = response['error'] as Json?;
         throw DaemonException(
-          error?['code'] as String? ?? 'http_error',
+          error?['code'] as String? ??
+              (status == 404 ? 'not_found' : 'http_error'),
           error?['message'] as String? ?? 'İstek başarısız oldu ($status).',
         );
       }
@@ -250,11 +304,12 @@ class DaemonClient {
     String? from,
     String? to,
     String? engine,
+    String? source,
   }) async => Translation.fromJson(
     await _request(
       'POST',
       '/translate',
-      body: {'text': text, 'from': ?from, 'to': ?to, 'engine': ?engine},
+      body: {'text': text, 'from': ?from, 'to': ?to, 'engine': ?engine, 'source': ?source},
     ),
   );
   Future<Translation> translateSelection({String? to, String? engine}) async =>
@@ -265,6 +320,15 @@ class DaemonClient {
           body: {'to': ?to, 'engine': ?engine},
         ),
       );
+  /// `captureOnly` ile yakalanmış görüntüdeki metin.
+  Future<String> ocrText(String image) async =>
+      (await _request(
+            'POST',
+            '/ocr-translate',
+            body: {'image': image, 'textOnly': true},
+            timeout: const Duration(seconds: 130),
+          ))['text']
+          as String;
   Future<Translation> ocr({String? to, String? engine}) async =>
       Translation.fromJson(
         await _request(
@@ -312,6 +376,48 @@ class DaemonClient {
           body: changes,
         ),
       );
+  Future<ShortcutState> shortcuts() async =>
+      readShortcuts(await _request('GET', '/shortcuts'));
+  Future<ShortcutCheck> checkShortcut(String id, String keys) async {
+    final json = await _request(
+      'POST',
+      '/shortcuts/check',
+      body: {'id': id, 'keys': keys},
+    );
+    final conflict = json['conflict'] as Json?;
+    return (
+      ok: json['ok'] == true,
+      normalized: json['normalized'] as String? ?? keys,
+      conflict: conflict == null
+          ? null
+          : (
+              app: conflict['app'] as String? ?? 'Başka bir uygulama',
+              action: conflict['action'] as String? ?? '',
+            ),
+      warning: json['warning'] as String?,
+    );
+  }
+
+  Future<ShortcutState> setShortcut(
+    String id,
+    String keys, {
+    bool force = false,
+  }) async => readShortcuts(
+    await _request(
+      'PATCH',
+      '/shortcuts/${Uri.encodeComponent(id)}',
+      body: {'keys': keys, if (force) 'force': true},
+    ),
+  );
+  Future<OcrLanguages> ocrLanguages() async {
+    final json = await _request('GET', '/ocr/languages');
+    return (
+      installed: List<String>.from(json['installed'] as List? ?? []),
+      selected: List<String>.from(json['selected'] as List? ?? []),
+      tesseract: json['tesseract'] != false,
+    );
+  }
+
   Future<DaemonConfig> config() async =>
       DaemonConfig.fromJson(await _request('GET', '/config'));
   Future<DaemonConfig> updateConfig(Json changes) async =>

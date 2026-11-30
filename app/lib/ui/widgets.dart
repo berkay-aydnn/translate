@@ -6,6 +6,21 @@ import 'theme.dart';
 
 String languageName(String code) => code == 'auto' ? 'Otomatik algıla' : (languages[code] ?? code.toUpperCase());
 
+/// Kullanıcının uygulama içinde giderebileceği hatalar için kısa açıklama,
+/// düğme metni ve hedef sekme (ana pencere dizini ile `--tab=` adı).
+({String message, String action, int tab, String tabName})? errorHint(Object? error) {
+  if (error is! DaemonException) return null;
+  ({String message, String action, int tab, String tabName}) packs(String message) =>
+      (message: message, action: 'Dil paketlerini aç', tab: 2, tabName: 'paketler');
+  return switch (error.code) {
+    'no_pack' => packs('Bu çeviri için gereken çevrimdışı dil paketi kurulu değil.'),
+    'unavailable' => packs('Çevrimiçi çeviri yapılamadı ve gereken dil paketi kurulu değil.'),
+    'no_api_key' => (message: 'Çevrimiçi çeviri için API anahtarı gerekli.', action: 'Ayarları aç', tab: 4, tabName: 'ayarlar'),
+    'plugin_disabled' => (message: 'Ekrandan çeviri kapalı.', action: 'Eklentileri aç', tab: 3, tabName: 'eklentiler'),
+    _ => null,
+  };
+}
+
 const _posLabels = {
   'noun': 'isim',
   'verb': 'fiil',
@@ -16,6 +31,9 @@ const _posLabels = {
   'conjunction': 'bağlaç',
   'interjection': 'ünlem',
   'abbreviation': 'kısaltma',
+  'numeral': 'sayı',
+  'determiner': 'belirteç',
+  'phrase': 'deyim',
 };
 
 /// Çevrimiçi / çevrimdışı göstergesi: renkli nokta + kısa etiket.
@@ -121,8 +139,9 @@ class LanguageButton extends StatelessWidget {
 
 /// Sözlük modu sonuçları: kelime türü başlığı + karşılıklar (eş anlamlılar silik).
 class DictionaryView extends StatelessWidget {
-  const DictionaryView({super.key, required this.groups});
+  const DictionaryView({super.key, required this.groups, required this.onCopy});
   final List<DictionaryGroup> groups;
+  final ValueChanged<String> onCopy;
 
   @override
   Widget build(BuildContext context) {
@@ -134,7 +153,7 @@ class DictionaryView extends StatelessWidget {
         for (final group in groups) ...[
           const SizedBox(height: 14),
           Text(
-            (_posLabels[group.pos] ?? group.pos).toUpperCase(),
+            (_posLabels[group.pos] ?? group.pos).replaceAll('i', 'İ').replaceAll('ı', 'I').toUpperCase(),
             style: theme.textTheme.labelSmall?.copyWith(color: scheme.primary),
           ),
           const SizedBox(height: 6),
@@ -144,8 +163,11 @@ class DictionaryView extends StatelessWidget {
             children: [
               for (final term in group.terms)
                 Tooltip(
-                  message: term.synonyms.isEmpty ? '' : term.synonyms.join(', '),
-                  child: Container(
+                  message: term.synonyms.isEmpty ? 'Kopyala' : term.synonyms.join(', '),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => onCopy(term.word),
+                    child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                     decoration: BoxDecoration(
                       color: scheme.surfaceContainer,
@@ -162,6 +184,7 @@ class DictionaryView extends StatelessWidget {
                             ),
                         ],
                       ),
+                    ),
                     ),
                   ),
                 ),

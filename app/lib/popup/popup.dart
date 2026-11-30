@@ -8,10 +8,41 @@ import 'package:window_manager/window_manager.dart';
 import '../api/daemon_client.dart';
 import '../ui/widgets.dart';
 
+List<String> mainWindowArgs(int port, String tab) => ['--port=$port', '--tab=$tab'];
+
+/// Ana pencereyi ayrı süreç olarak açar ve popup'ı kapatır
+/// (`translate-cli open` ile aynı ikili ve argümanlar).
+Future<void> _openMainWindow(int port, String tab) async {
+  await Process.start(
+    Platform.resolvedExecutable,
+    mainWindowArgs(port, tab),
+    mode: ProcessStartMode.detached,
+  );
+  exit(0);
+}
+
+typedef PopupRequest = Future<Translation> Function(void Function(String status, String? text) onProgress);
+
+/// İlk isteğin aşaması; okunan metin çeviriyi beklemeden gösterilir.
+class PopupProgress extends ChangeNotifier {
+  String status = 'Çevriliyor…';
+  String? text;
+
+  void update(String status, String? text) {
+    this.status = status;
+    this.text = text;
+    notifyListeners();
+  }
+}
+
 class TranslationPopup extends StatefulWidget {
-  const TranslationPopup({super.key, required this.api, required this.initial});
+  const TranslationPopup({super.key, required this.api, required this.initial, required this.request, required this.progress});
   final DaemonClient api;
   final Future<Object> initial;
+
+  /// "Yeniden dene" ile tekrarlanacak ilk istek.
+  final PopupRequest request;
+  final PopupProgress progress;
 
   @override
   State<TranslationPopup> createState() => _TranslationPopupState();
@@ -33,10 +64,12 @@ class _TranslationPopupState extends State<TranslationPopup> {
     super.initState();
     _windowEvents = WindowManager.instance.addListener((event) {
       if (event is WindowFocusedEvent) _focused = true;
-      if (event is WindowBlurredEvent && _focused && !_ocrActive) exit(0);
+      if (event is WindowBlurredEvent && _focused && !_ocrActive && !_opening) exit(0);
     });
     _focused = WindowManager.instance.getCurrent()?.isFocused ?? false;
-    _retry = widget.api.translateSelection;
+    _retry = () => widget.request(widget.progress.update);
+    widget.progress.addListener(_onProgress);
+    _onProgress();
     unawaited(
       _translate(() async {
         final value = await widget.initial;
@@ -45,6 +78,11 @@ class _TranslationPopupState extends State<TranslationPopup> {
       }, remember: false),
     );
     unawaited(_loadPlugins());
+  }
+
+  void _onProgress() {
+    if (widget.progress.text case final text?) _source.text = text;
+    if (mounted) setState(() {});
   }
 
   Future<void> _loadPlugins() async {
@@ -63,6 +101,7 @@ class _TranslationPopupState extends State<TranslationPopup> {
   @override
   void dispose() {
     WindowManager.instance.removeListener(_windowEvents);
+    widget.progress.removeListener(_onProgress);
     _copyFeedback?.cancel();
     _source.dispose();
     widget.api.close();
@@ -125,9 +164,27 @@ class _TranslationPopupState extends State<TranslationPopup> {
     }
   }
 
-  Future<void> _copy() async {
+  /// Ana pencere başlatılırken gelen odak kaybı popup'ı erken kapatmasın.
+  bool _opening = false;
+
+  Future<void> _openMain(String tab) async {
+    if (_opening) return;
+    _opening = true;
     try {
-      await widget.api.copy(_result!.translation);
+      await _openMainWindow(widget.api.port, tab);
+    } on ProcessException {
+      _opening = false;
+      if (mounted) {
+        setState(() => _error = const DaemonException('open_failed', 'Ana pencere açılamadı.'));
+      }
+    }
+  }
+
+  Future<void> _copy() => _copyText(_result!.translation);
+
+  Future<void> _copyText(String text) async {
+    try {
+      await widget.api.copy(text);
       if (!mounted) return;
       setState(() => _copied = true);
       _copyFeedback?.cancel();
@@ -207,15 +264,33 @@ class _TranslationPopupState extends State<TranslationPopup> {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
                       children: [
-                        if (_error case final error?) _errorBox(error, scheme),
+                        if (_error case final error?)
+                          PopupErrorBox(
+                            error: error,
+                            onRetry: _busy
+                                ? null
+                                : () {
+                                    unawaited(_loadPlugins());
+                                    _translate(_retry);
+                                  },
+                            onOpen: _openMain,
+                          ),
                         _sourceView(theme),
+                        if (_busy && result == null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Text(
+                              widget.progress.status,
+                              style: TextStyle(fontSize: 15, color: scheme.onSurfaceVariant),
+                            ),
+                          ),
                         if (result != null) ...[
                           const SizedBox(height: 10),
                           SelectableText(
                             result.translation,
                             style: theme.textTheme.titleLarge?.copyWith(fontSize: 19, height: 1.4, fontWeight: FontWeight.w500),
                           ),
-                          if (result.dictionary.isNotEmpty) DictionaryView(groups: result.dictionary),
+                          if (result.dictionary.isNotEmpty) DictionaryView(groups: result.dictionary, onCopy: _copyText),
                         ],
                       ],
                     ),
@@ -291,27 +366,44 @@ class _TranslationPopupState extends State<TranslationPopup> {
       ),
     );
   }
+}
 
-  Widget _errorBox(Object error, ColorScheme scheme) => Container(
-    margin: const EdgeInsets.only(bottom: 8),
-    padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-    decoration: BoxDecoration(color: scheme.errorContainer.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(10)),
-    child: Row(
-      children: [
-        Icon(Icons.error_outline, size: 18, color: scheme.onErrorContainer),
-        const SizedBox(width: 8),
-        Expanded(child: Text(errorText(error), style: TextStyle(color: scheme.onErrorContainer, fontSize: 13))),
-        if (error is DaemonException && error.code == 'disconnected')
-          TextButton(
-            onPressed: _busy
-                ? null
-                : () {
-                    unawaited(_loadPlugins());
-                    _translate(_retry);
-                  },
-            child: const Text('Yeniden dene'),
+class PopupErrorBox extends StatelessWidget {
+  const PopupErrorBox({super.key, required this.error, required this.onRetry, required this.onOpen});
+  final Object error;
+  final VoidCallback? onRetry;
+
+  /// Ana pencereyi verilen `--tab=` adıyla açar.
+  final ValueChanged<String> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final hint = errorHint(error);
+    final disconnected = switch (error) {
+      DaemonException(code: 'disconnected') => true,
+      _ => false,
+    };
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+      decoration: BoxDecoration(color: scheme.errorContainer.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(10)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.error_outline, size: 18, color: scheme.onErrorContainer),
+              const SizedBox(width: 8),
+              Expanded(child: Text(hint?.message ?? errorText(error), style: TextStyle(color: scheme.onErrorContainer, fontSize: 13))),
+              if (disconnected)
+                TextButton(onPressed: onRetry, child: const Text('Yeniden dene')),
+            ],
           ),
-      ],
-    ),
-  );
+          if (hint != null)
+            TextButton(onPressed: () => onOpen(hint.tabName), child: Text(hint.action)),
+        ],
+      ),
+    );
+  }
 }

@@ -1,0 +1,70 @@
+%global debug_package %{nil}
+%global __strip /bin/true
+%global __brp_strip %{nil}
+%global __brp_strip_comment_note %{nil}
+%global __brp_strip_static_archive %{nil}
+%global __brp_check_rpaths %{nil}
+
+# Flutter bundles its own AOT/engine/plugin shared libraries under /usr/lib/translate/app/lib.
+%global __provides_exclude_from ^/usr/lib/translate/app/
+%global __requires_exclude ^lib(flutter_linux_gtk|app|cnativeapi|window_manager_plugin|screen_retriever.*)\\.so.*$
+
+Name:           translate
+Version:        @VERSION@
+Release:        1
+Summary:        Online and offline Linux desktop translator
+
+License:        MIT AND MPL-2.0 AND CC-BY-SA-4.0
+URL:            https://github.com/berkay-aydnn/translate
+ExclusiveArch:  x86_64
+
+BuildRequires:  systemd-rpm-macros
+
+Requires:       libstdc++
+Requires:       gtk3
+Requires:       libnotify
+Recommends:     (wl-clipboard or xclip)
+Recommends:     tesseract
+Recommends:     tesseract-langpack-eng
+Recommends:     tesseract-langpack-tur
+Recommends:     (spectacle or (grim and slurp) or maim)
+
+%description
+Translate is a lightweight Linux desktop translator with a Rust daemon/CLI
+(translate-cli) and a Flutter popup and settings interface.
+
+It supports online translation providers and falls back automatically to
+local offline Bergamot/Firefox Translations models via fxtranslate
+(requires an x86_64 CPU with AVX2).
+
+%install
+rm -rf %{buildroot}
+cp -a %{_sourcedir}/stage/. %{buildroot}/
+
+%post
+%systemd_user_post translate.service
+
+%preun
+%systemd_user_preun translate.service
+
+%postun
+%systemd_user_postun translate.service
+
+%files
+%dir /usr/share/licenses/translate
+%license /usr/share/licenses/translate/LICENSE
+%license /usr/share/licenses/translate/DICTIONARY-CC-BY-SA-4.0.txt
+%license /usr/share/licenses/translate/FXTRANSLATE-MPL-2.0.txt
+%license /usr/share/licenses/translate/THIRD-PARTY-RUST-LICENSES.txt
+%license /usr/share/licenses/translate/FLUTTER-NOTICES.txt
+/usr/bin/translate-cli
+/usr/lib/translate/
+%{_userunitdir}/translate.service
+/usr/share/applications/dev.berkay.translate_app.desktop
+/usr/share/metainfo/dev.berkay.translate_app.metainfo.xml
+/usr/share/icons/hicolor/scalable/apps/dev.berkay.translate_app.svg
+/usr/share/icons/hicolor/256x256/apps/dev.berkay.translate_app.png
+
+%changelog
+* @DATE_RPM@ berkay-aydnn <berkay-aydnn@users.noreply.github.com> - @VERSION@-1
+- Linux x86_64 package built on Debian 12 (glibc 2.36) with Rust daemon and Flutter UI

@@ -1,0 +1,401 @@
+//! Eski Node karşılığı (git b324596): daemon/src/plugin-host.js
+//!
+//! Ayrı süreç olarak çalışan eklentileri (ör. sistem tepsisi) plugins.json'a göre başlatır/durdurur.
+//! Kapalı eklentinin süreci yoktur → hiç bellek/CPU kullanmaz.
+//!
+//! Eklenti süreci `--port=<daemon portu>` argümanıyla başlatılır, daemon'un HTTP API'sini kullanır ve
+//! daemon kapanınca (stdin kapanır) kendisi de çıkar. Tepsi, daemon'un kendi binary'siyle çalışır.
+use crate::plugins::PluginManager;
+use serde_json::{json, Map, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    os::unix::process::{CommandExt, ExitStatusExt},
+    path::PathBuf,
+    process::{Child, ChildStdin, Command, ExitStatus, Stdio},
+    sync::{Arc, Condvar, Mutex, MutexGuard},
+    thread,
+    time::{Duration, Instant},
+};
+
+struct Spec {
+    name: &'static str,
+    /// `translate-cli` alt komutu.
+    command: &'static str,
+}
+
+const PROCESS_PLUGINS: &[Spec] = &[Spec { name: "tray", command: "tray" }];
+
+/// Çalışan binary; diskteki dosya güncellense ya da silinse de aynı sürümü başlatır.
+const SELF_EXE: &str = "/proc/self/exe";
+
+const MAX_RESTARTS: u32 = 3;
+
+type Enabled = Box<dyn Fn(&str) -> bool + Send + Sync>;
+
+struct Record {
+    /// Aynı adın eski süreçlerini yenisinden ayırır.
+    generation: u64,
+    pid: u32,
+    /// Boru kapanınca (daemon ölse bile) eklenti çıkar.
+    stdin: Option<ChildStdin>,
+}
+
+#[derive(Default)]
+struct State {
+    children: HashMap<&'static str, Record>,
+    /// Henüz toplanmamış (wait edilmemiş) bütün süreçler; durdurulanlar dahil.
+    unreaped: HashSet<u32>,
+    generation: u64,
+    stopped: bool,
+}
+
+struct Setup {
+    port: u16,
+    enabled: Enabled,
+    exe: PathBuf,
+    restart_delay: Duration,
+    /// Bu kadar çalışmış süreç sağlamdır: çökerse deneme sayacı sıfırdan başlar.
+    stable: Duration,
+    /// stop_all: SIGTERM sonrası SIGKILL'e kadar tanınan süre.
+    stop_grace: Duration,
+}
+
+pub struct PluginHost {
+    setup: Setup,
+    state: Mutex<State>,
+    reaped: Condvar,
+}
+
+impl PluginHost {
+    pub fn new(plugins: Arc<PluginManager>, port: u16) -> Arc<Self> {
+        Self::with(Setup {
+            port,
+            enabled: Box::new(move |name| plugins.is_enabled(name)),
+            exe: SELF_EXE.into(),
+            restart_delay: Duration::from_secs(1),
+            stable: Duration::from_secs(60),
+            stop_grace: Duration::from_millis(1500),
+        })
+    }
+
+    fn with(setup: Setup) -> Arc<Self> {
+        Arc::new(Self { setup, state: Mutex::default(), reaped: Condvar::new() })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn sync(self: &Arc<Self>) {
+        let mut state = self.lock();
+        if state.stopped {
+            return;
+        }
+        for spec in PROCESS_PLUGINS {
+            let want = (self.setup.enabled)(spec.name);
+            let running = state.children.contains_key(spec.name);
+            if want && !running {
+                self.start(&mut state, spec, 0);
+            }
+            if !want && running {
+                stop(&mut state, spec.name);
+            }
+        }
+    }
+
+    pub fn status(&self) -> Value {
+        let state = self.lock();
+        let out: Map<String, Value> = PROCESS_PLUGINS
+            .iter()
+            .map(|spec| {
+                let pid = state.children.get(spec.name).map(|r| r.pid);
+                (spec.name.to_string(), json!({ "running": pid.is_some(), "pid": pid }))
+            })
+            .collect();
+        out.into()
+    }
+
+    /// Kapanış: bütün süreçleri durdurur, toplanmalarını bekler; direneni öldürür. Sonrasında başlatma yapılmaz.
+    pub fn stop_all(&self) {
+        let mut state = self.lock();
+        state.stopped = true;
+        let names: Vec<_> = state.children.keys().copied().collect();
+        for name in names {
+            stop(&mut state, name);
+        }
+        let waited = self
+            .reaped
+            .wait_timeout_while(state, self.setup.stop_grace, |s| !s.unreaped.is_empty());
+        let (state, _) = waited.unwrap_or_else(|e| e.into_inner());
+        if state.unreaped.is_empty() {
+            return;
+        }
+        for &pid in &state.unreaped {
+            signal(pid, libc::SIGKILL);
+        }
+        drop(self.reaped.wait_timeout_while(state, Duration::from_millis(500), |s| !s.unreaped.is_empty()));
+    }
+
+    fn start(self: &Arc<Self>, state: &mut State, spec: &'static Spec, restarts: u32) {
+        let name = spec.name;
+        let spawned = Command::new(&self.setup.exe)
+            .arg0(format!("translate-{}", spec.command))
+            .arg(spec.command)
+            .arg(format!("--port={}", self.setup.port))
+            .stdin(Stdio::piped())
+            .spawn();
+        let mut child = match spawned {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("[eklenti] {name} başlatılamadı: {e}");
+                return;
+            }
+        };
+        let pid = child.id();
+        state.generation += 1;
+        let generation = state.generation;
+        state.children.insert(name, Record { generation, pid, stdin: child.stdin.take() });
+        state.unreaped.insert(pid);
+        println!("[eklenti] {name} başlatıldı (pid {pid})");
+
+        // İş parçacığı açılamazsa `Child` kapanışla birlikte düşer; bu yüzden paylaşımlı tutulur.
+        let child = Arc::new(Mutex::new(child));
+        let (host, watched) = (self.clone(), child.clone());
+        let spawned = thread::Builder::new()
+            .name(format!("eklenti-{name}"))
+            .stack_size(128 * 1024)
+            .spawn(move || host.monitor(&watched, spec, generation, restarts));
+        if let Err(e) = spawned {
+            eprintln!("[eklenti] {name} izlenemiyor: {e}");
+            let mut child = child.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = child.kill();
+            let _ = child.wait();
+            state.children.remove(name);
+            state.unreaped.remove(&pid);
+        }
+    }
+
+    fn monitor(self: &Arc<Self>, child: &Mutex<Child>, spec: &'static Spec, generation: u64, restarts: u32) {
+        let mut child = child.lock().unwrap_or_else(|e| e.into_inner());
+        let pid = child.id();
+        let begun = Instant::now();
+        // Önce toplamadan bekle: pid kilit altında toplanana kadar bizimdir, sinyal başka sürece gidemez.
+        wait_exit(pid);
+        let mut state = self.lock();
+        let status = child.wait();
+        state.unreaped.remove(&pid);
+        self.reaped.notify_all();
+
+        let name = spec.name;
+        if state.children.get(name).map(|r| r.generation) != Some(generation) {
+            return; // bilerek durduruldu
+        }
+        state.children.remove(name);
+        if state.stopped || !(self.setup.enabled)(name) {
+            return;
+        }
+        let restarts = if begun.elapsed() >= self.setup.stable { 0 } else { restarts };
+        if restarts >= MAX_RESTARTS {
+            eprintln!("[eklenti] {name} art arda çöktü; durduruldu. Ayrıntı için daemon günlüğüne bakın.");
+            return;
+        }
+        eprintln!("[eklenti] {name} kapandı ({}); yeniden başlatılıyor", describe(status.ok()));
+        drop(state);
+        thread::sleep(self.setup.restart_delay * (restarts + 1));
+        let mut state = self.lock();
+        if !state.stopped && (self.setup.enabled)(name) && !state.children.contains_key(name) {
+            self.start(&mut state, spec, restarts + 1);
+        }
+    }
+}
+
+/// JS'teki "kod X, sinyal" biçimi.
+fn describe(status: Option<ExitStatus>) -> String {
+    let show = |v: Option<i32>| v.map_or_else(|| "null".to_string(), |v| v.to_string());
+    format!(
+        "kod {}, {}",
+        show(status.and_then(|s| s.code())),
+        show(status.and_then(|s| s.signal()))
+    )
+}
+
+fn stop(state: &mut State, name: &str) {
+    let Some(mut record) = state.children.remove(name) else { return };
+    drop(record.stdin.take());
+    if state.unreaped.contains(&record.pid) {
+        signal(record.pid, libc::SIGTERM);
+    }
+    println!("[eklenti] {name} durduruldu");
+}
+
+fn signal(pid: u32, sig: i32) {
+    // SAFETY: yalnız henüz toplanmamış kendi alt sürecimize gönderilir.
+    unsafe { libc::kill(pid as libc::pid_t, sig) };
+}
+
+/// Süreç bitene kadar bekler ama toplamaz.
+fn wait_exit(pid: u32) {
+    loop {
+        // SAFETY: siginfo_t sıfırlanmış bellekle geçerlidir; waitid yalnız ona yazar.
+        let rc = unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT)
+        };
+        if rc == 0 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            return;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        sync::atomic::{AtomicBool, Ordering},
+    };
+
+    /// Kendi binary'miz yerine argümanlarını günlüğe yazan sahte betik.
+    struct Fixture {
+        dir: tempfile::TempDir,
+        enabled: Arc<AtomicBool>,
+        host: Arc<PluginHost>,
+    }
+
+    impl Fixture {
+        fn new(script: &str) -> Self {
+            Self::with_stable(script, Duration::from_secs(60))
+        }
+
+        fn with_stable(script: &str, stable: Duration) -> Self {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = tempfile::tempdir().unwrap();
+            let exe = dir.path().join("cli");
+            let log = dir.path().join("log");
+            fs::write(&exe, format!("#!/bin/sh\necho \"$$ $*\" >> '{}'\n{script}\n", log.display())).unwrap();
+            fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+            let enabled = Arc::new(AtomicBool::new(true));
+            let flag = enabled.clone();
+            let host = PluginHost::with(Setup {
+                port: 4242,
+                enabled: Box::new(move |_| flag.load(Ordering::SeqCst)),
+                exe,
+                restart_delay: Duration::from_millis(20),
+                stable,
+                stop_grace: Duration::from_millis(300),
+            });
+            Self { dir, enabled, host }
+        }
+
+        /// Aynı anda yazılan betik başka testin fork'u yüzünden "Text file busy" verebilir.
+        fn sync(&self) {
+            eventually("başlatma", || {
+                self.host.sync();
+                !self.enabled.load(Ordering::SeqCst) || self.pid().is_some()
+            });
+        }
+
+        fn log(&self) -> Vec<String> {
+            fs::read_to_string(self.dir.path().join("log"))
+                .unwrap_or_default()
+                .lines()
+                .map(String::from)
+                .collect()
+        }
+
+        fn pid(&self) -> Option<u64> {
+            self.host.status()["tray"]["pid"].as_u64()
+        }
+    }
+
+    fn eventually(what: &str, mut f: impl FnMut() -> bool) {
+        let end = Instant::now() + Duration::from_secs(5);
+        while !f() {
+            assert!(Instant::now() < end, "beklenen olmadı: {what}");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Zombi dahil süreç tablosunda yok.
+    fn gone(pid: u64) -> bool {
+        !std::path::Path::new(&format!("/proc/{pid}")).exists()
+    }
+
+    #[test]
+    fn starts_with_arguments_and_stops() {
+        let f = Fixture::new("exec cat >/dev/null");
+        assert_eq!(f.host.status().to_string(), r#"{"tray":{"running":false,"pid":null}}"#);
+        f.sync();
+        let pid = f.pid().unwrap();
+        assert_eq!(f.host.status()["tray"]["running"], true);
+        eventually("günlük", || !f.log().is_empty());
+        assert_eq!(f.log()[0], format!("{pid} tray --port=4242"));
+        f.host.sync();
+        assert_eq!(f.pid(), Some(pid), "ikinci sync yeni süreç açmaz");
+        f.enabled.store(false, Ordering::SeqCst);
+        f.host.sync();
+        assert_eq!(f.pid(), None);
+        eventually("süreç toplandı", || gone(pid));
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(f.log().len(), 1, "durdurulan süreç yeniden başlamaz");
+    }
+
+    #[test]
+    fn restarts_three_times_then_gives_up() {
+        let f = Fixture::new("exit 3");
+        eventually("dört deneme", || {
+            if f.log().is_empty() {
+                f.host.sync();
+            }
+            f.log().len() >= 4
+        });
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(f.log().len(), 4);
+        assert_eq!(f.pid(), None);
+        for line in f.log() {
+            let pid: u64 = line.split(' ').next().unwrap().parse().unwrap();
+            eventually("zombi yok", || gone(pid));
+        }
+    }
+
+    #[test]
+    fn stop_all_kills_stubborn_children() {
+        // SIGTERM'i ve stdin kapanmasını yok sayar.
+        let f = Fixture::new("trap '' TERM\nwhile :; do sleep 0.05; done");
+        f.sync();
+        let pid = f.pid().unwrap();
+        eventually("betik hazır", || !f.log().is_empty());
+        thread::sleep(Duration::from_millis(100));
+        let begun = Instant::now();
+        f.host.stop_all();
+        assert!(begun.elapsed() < Duration::from_secs(2));
+        assert!(gone(pid));
+        f.host.sync();
+        assert_eq!(f.pid(), None, "kapanıştan sonra başlatılmaz");
+    }
+
+    #[test]
+    fn missing_binary_is_not_fatal() {
+        let host = PluginHost::with(Setup {
+            port: 1,
+            enabled: Box::new(|_| true),
+            exe: "/yok/translate-cli".into(),
+            restart_delay: Duration::ZERO,
+            stable: Duration::ZERO,
+            stop_grace: Duration::ZERO,
+        });
+        host.sync();
+        assert_eq!(host.status()["tray"]["running"], false);
+        host.stop_all();
+    }
+
+    /// Aylar içinde dağılmış çökmeler "art arda" sayılmaz.
+    #[test]
+    fn long_lived_process_gets_fresh_restarts() {
+        let f = Fixture::with_stable("sleep 0.1; exit 3", Duration::from_millis(50));
+        f.sync();
+        eventually("dörtten çok başlatma", || f.log().len() >= 7);
+        f.enabled.store(false, Ordering::SeqCst);
+        f.host.stop_all();
+    }
+}

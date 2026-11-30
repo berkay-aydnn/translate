@@ -49,16 +49,58 @@ int resolveTab(List<String> args) {
   return 0;
 }
 
+/// Panelin ilk isteği: `--ocr-file=` varsa seçilen bölge (ya da hata), yoksa seçili metin.
+/// Dosyayı CLI bölge seçilince yazar; bir kez okunup silinir.
+PopupRequest popupRequest(DaemonClient api, List<String> args) {
+  const prefix = '--ocr-file=';
+  final path = args.where((a) => a.startsWith(prefix)).firstOrNull?.substring(prefix.length);
+  if (path == null) return (_) => api.translateSelection();
+  String? text;
+  Object? content;
+  return (onProgress) async {
+    if (text == null) {
+      onProgress('Metin okunuyor…', null);
+      content ??= await _readOnce(File(path));
+      switch (content) {
+        case {'image': final String image}:
+          text = await api.ocrText(image);
+        case {'error': {'code': final String code, 'message': final String message}}:
+          throw DaemonException(code, message);
+        default:
+          throw const DaemonException('ocr_failed', 'Ekran görüntüsü alınamadı.');
+      }
+    }
+    onProgress('Çevriliyor…', text);
+    return api.translate(text!, source: 'ocr');
+  };
+}
+
+Future<Object?> _readOnce(File file) async {
+  // Gizli pencereyi bekleme süresi dolunca native taraf kapatır.
+  while (!file.existsSync()) {
+    await Future<void>.delayed(const Duration(milliseconds: 15));
+  }
+  try {
+    final text = file.readAsStringSync();
+    file.deleteSync();
+    return jsonDecode(text);
+  } on FileSystemException {
+    return const <String, Object?>{};
+  } on FormatException {
+    return const <String, Object?>{};
+  }
+}
+
 Future<void> main(List<String> args) async {
   final popup = args.contains('--popup');
   WidgetsFlutterBinding.ensureInitialized();
   final api = DaemonClient(resolvePort(args));
-  final initial = popup
-      ? api.translateSelection().then<Object>(
-          (value) => value,
-          onError: (Object error) => error,
-        )
-      : null;
+  final request = popup ? popupRequest(api, args) : null;
+  final progress = PopupProgress();
+  final initial = request?.call(progress.update).then<Object>(
+    (value) => value,
+    onError: (Object error) => error,
+  );
   final title = popup ? 'Çeviri Popup' : 'Çeviri';
   if (!Platform.isLinux) {
     final window = WindowManager.instance.getCurrent();
@@ -79,7 +121,7 @@ Future<void> main(List<String> args) async {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       home: popup
-          ? TranslationPopup(api: api, initial: initial!)
+          ? TranslationPopup(api: api, initial: initial!, request: request!, progress: progress)
           : MainWindow(api: api, initialTab: resolveTab(args)),
     ),
   );

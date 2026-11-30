@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import '../api/daemon_client.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'ocr_card.dart';
+import 'onboarding.dart';
 import 'settings.dart';
 
 class MainWindow extends StatefulWidget {
@@ -33,7 +35,15 @@ class _MainWindowState extends State<MainWindow> {
       _historyRevision = 0,
       _configRevision = 0,
       _packRevision = 0,
-      _pluginRevision = 0;
+      _pluginRevision = 0,
+      _shortcutRevision = 0,
+      _ocrRevision = 0;
+  OcrLanguages? _ocr;
+  String? _ocrError;
+  bool _ocrUnsupported = false;
+  ShortcutState? _shortcuts;
+  String? _shortcutsError;
+  bool _focusShortcuts = false;
   String _source = 'auto';
   String? _target;
   Translation? _translation;
@@ -45,6 +55,11 @@ class _MainWindowState extends State<MainWindow> {
   List<PluginInfo> _plugins = [];
   bool _translating = false, _loadingCatalog = false, _clearing = false;
   String? _catalogError;
+  final _setup = PackSetup();
+  final _translateKey = GlobalKey();
+  bool _packsLoaded = false, _welcomeDismissed = false;
+  String? _first, _second;
+  Object? _translateError;
 
   DaemonClient get api => widget.api;
 
@@ -55,7 +70,7 @@ class _MainWindowState extends State<MainWindow> {
     _loadConfig();
     _loadStatus();
     _connect();
-    if (_tab != 0) _loadTab(_tab);
+    _loadTab(_tab);
   }
 
   void _connect() {
@@ -77,7 +92,10 @@ class _MainWindowState extends State<MainWindow> {
     switch (event.name) {
       case 'hello':
         _loadConfig();
-        if (_tab != 0) _loadTab(_tab);
+        // Bağlantı yenilenince alınamamış katalog yeniden denenir.
+        if (_catalog == null) _catalogError = null;
+        _loadTab(_tab);
+        if (_tab != 2) _loadPacks();
       case 'translation' || 'history':
         _loadHistory();
       case 'config':
@@ -87,9 +105,13 @@ class _MainWindowState extends State<MainWindow> {
       case 'packs':
         _packRevision++;
         setState(() => _acceptPacks(readPacks(event.data)));
+        _loadWelcomeCatalog();
       case 'pack-progress':
         final progress = readProgress(event.data);
         setState(() => _progress[progress.id] = progress);
+      case 'shortcuts':
+        _shortcutRevision++;
+        _acceptShortcuts(readShortcuts(event.data));
       case 'plugins':
         _pluginRevision++;
         _acceptPlugins(readPlugins(event.data));
@@ -150,6 +172,7 @@ class _MainWindowState extends State<MainWindow> {
   }
 
   void _acceptPacks(PackState packs) {
+    _packsLoaded = true;
     _installed = packs.installed;
     _progress
       ..clear()
@@ -160,8 +183,86 @@ class _MainWindowState extends State<MainWindow> {
   Future<void> _loadPacks() {
     final revision = ++_packRevision;
     return _load(2, api.packs, (value) {
-      if (revision == _packRevision) setState(() => _acceptPacks(value));
+      if (revision != _packRevision) return;
+      setState(() => _acceptPacks(value));
+      _loadWelcomeCatalog();
     });
+  }
+
+  /// Karşılama kartı için katalog; başarısızsa kullanıcı yeniden dener.
+  void _loadWelcomeCatalog() {
+    if (_installed.isEmpty && !_welcomeDismissed && _catalog == null && _catalogError == null) {
+      _loadCatalog();
+    }
+  }
+
+  String get _firstLanguage => _first ?? _config?.targetLanguage ?? 'tr';
+  String get _secondLanguage => _second ?? _config?.alternateLanguage ?? 'en';
+
+  PackPlan? get _plan => switch (_catalog) {
+    final catalog? => planPacks(_firstLanguage, _secondLanguage, catalog, _installed),
+    null => null,
+  };
+
+  bool get _showWelcome =>
+      !_welcomeDismissed &&
+      _packsLoaded &&
+      (_installed.isEmpty || _setup.running || (_setup.started && (_plan?.download.isNotEmpty ?? false)));
+
+  void _chooseLanguage({String? first, String? second}) => setState(() {
+    _first = first ?? _firstLanguage;
+    _second = second ?? _secondLanguage;
+    _setup.reset();
+  });
+
+  Future<void> _downloadWelcomePacks() async {
+    final plan = _plan;
+    if (_setup.running || plan == null || plan.download.isEmpty) return;
+    final first = _firstLanguage, second = _secondLanguage;
+    setState(() {
+      _setup.reset();
+      _setup.started = _setup.running = true;
+      _setup.queue = plan.download;
+      // İndirme sürerken ayar olayları seçimi değiştirmesin.
+      _first = first;
+      _second = second;
+    });
+    try {
+      final changes = <String, dynamic>{
+        if (first != (_config?.targetLanguage ?? 'tr')) 'targetLanguage': first,
+        if (second != (_config?.alternateLanguage ?? 'en')) 'alternateLanguage': second,
+      };
+      if (changes.isNotEmpty) {
+        try {
+          final config = await api.updateConfig(changes);
+          if (!mounted) return;
+          _configRevision++;
+          _acceptConfig(config);
+        } catch (error) {
+          if (mounted) _setup.error = 'Dil ayarı kaydedilemedi: ${errorText(error)}';
+          return;
+        }
+      }
+      for (final pack in plan.download) {
+        if (!mounted) return;
+        setState(() => _setup.current = pack.id);
+        try {
+          await api.installPack(pack);
+          _setup.done.add(pack.id);
+        } catch (error) {
+          _setup.failed[pack.id] = errorText(error);
+        }
+        if (!mounted) return;
+        await _loadPacks();
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _setup.running = false;
+          _setup.current = null;
+        });
+      }
+    }
   }
 
   Future<void> _loadCatalog({bool refresh = false}) async {
@@ -200,8 +301,63 @@ class _MainWindowState extends State<MainWindow> {
     });
   }
 
+  void _acceptShortcuts(ShortcutState state) => setState(() {
+    _shortcuts = state;
+    _shortcutsError = null;
+  });
+
+  Future<void> _loadShortcuts() async {
+    final revision = ++_shortcutRevision;
+    try {
+      final state = await api.shortcuts();
+      if (mounted && revision == _shortcutRevision) _acceptShortcuts(state);
+    } catch (error) {
+      if (!mounted || revision != _shortcutRevision) return;
+      if (error is DaemonException && error.code == 'not_found') {
+        _acceptShortcuts((
+          supported: false,
+          desktop: 'other',
+          reason: 'Çalışan daemon eski: kısayolları buradan değiştirmek için daemon\'ı güncelleyin.',
+          items: const [],
+        ));
+      } else {
+        setState(() => _shortcutsError = errorText(error));
+      }
+    }
+  }
+
+  Future<void> _loadOcrLanguages() async {
+    final revision = ++_ocrRevision;
+    try {
+      final value = await api.ocrLanguages();
+      if (mounted && revision == _ocrRevision) {
+        setState(() {
+          _ocr = value;
+          _ocrError = null;
+          _ocrUnsupported = false;
+        });
+      }
+    } catch (error) {
+      if (!mounted || revision != _ocrRevision) return;
+      setState(() {
+        if (error is DaemonException && error.code == 'not_found') {
+          _ocrUnsupported = true;
+        } else {
+          _ocrError = errorText(error);
+        }
+      });
+    }
+  }
+
+  void _showShortcuts() {
+    _focusShortcuts = true;
+    _openTab(4);
+  }
+
   void _loadTab(int tab) {
     switch (tab) {
+      case 0:
+        _loadPacks();
       case 1:
         _loadHistory();
       case 2:
@@ -209,9 +365,12 @@ class _MainWindowState extends State<MainWindow> {
         if (_catalog == null) _loadCatalog();
       case 3:
         _loadPlugins();
+        _loadShortcuts();
+        _loadOcrLanguages();
       case 4:
         _loadConfig();
         _loadStatus();
+        _loadShortcuts();
     }
   }
 
@@ -220,6 +379,7 @@ class _MainWindowState extends State<MainWindow> {
     setState(() {
       _translating = true;
       _errors.remove(0);
+      _translateError = null;
     });
     try {
       final result = await api.translate(
@@ -229,7 +389,12 @@ class _MainWindowState extends State<MainWindow> {
       );
       if (mounted) setState(() => _translation = result);
     } catch (error) {
-      if (mounted) setState(() => _errors[0] = errorText(error));
+      if (mounted) {
+        setState(() {
+          _translateError = error;
+          _errors[0] = errorHint(error)?.message ?? errorText(error);
+        });
+      }
     } finally {
       if (mounted) setState(() => _translating = false);
     }
@@ -317,18 +482,26 @@ class _MainWindowState extends State<MainWindow> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const PageHeader(title: 'Çevir', subtitle: 'Metni yazın ya da yapıştırın. Ctrl+Enter ile çevirin.'),
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 8,
           children: [
-            LanguageButton(value: _source, auto: true, onChanged: (v) => setState(() => _source = v)),
-            const SizedBox(width: 6),
-            IconButton(
-              tooltip: 'Dilleri değiştir',
-              onPressed: _translating || (_source == 'auto' && result == null) ? null : _swapLanguages,
-              icon: const Icon(Icons.swap_horiz),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                LanguageButton(value: _source, auto: true, onChanged: (v) => setState(() => _source = v)),
+                IconButton(
+                  tooltip: 'Dilleri değiştir',
+                  onPressed: _translating || (_source == 'auto' && result == null) ? null : _swapLanguages,
+                  icon: const Icon(Icons.swap_horiz),
+                ),
+                LanguageButton(value: target, onChanged: (v) => setState(() => _target = v)),
+              ],
             ),
-            const SizedBox(width: 6),
-            LanguageButton(value: target, onChanged: (v) => setState(() => _target = v)),
-            const Spacer(),
             FilledButton.icon(
               onPressed: _translating ? null : _translate,
               icon: _translating
@@ -368,8 +541,9 @@ class _MainWindowState extends State<MainWindow> {
                         ),
                       ),
                       _panelFooter([
-                        Text('${_text.text.characters.length} karakter', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-                        const Spacer(),
+                        Expanded(
+                          child: Text('${_text.text.characters.length} karakter', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                        ),
                         IconButton(
                           tooltip: 'Temizle',
                           onPressed: _text.text.isEmpty
@@ -407,21 +581,29 @@ class _MainWindowState extends State<MainWindow> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     SelectableText(result.translation, style: const TextStyle(fontSize: 17, height: 1.45)),
-                                    if (result.dictionary.isNotEmpty) DictionaryView(groups: result.dictionary),
+                                    if (result.dictionary.isNotEmpty) DictionaryView(groups: result.dictionary, onCopy: _copy),
                                   ],
                                 ),
                               ),
                       ),
                       _panelFooter([
-                        if (result != null) ...[
-                          EngineBadge(online: result.engine == 'online', reason: result.fallbackReason),
-                          const SizedBox(width: 8),
-                          Text(
-                            '${languageName(result.from)} → ${languageName(result.to)}',
-                            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                if (result != null) ...[
+                                  EngineBadge(online: result.engine == 'online', reason: result.fallbackReason),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '${languageName(result.from)} → ${languageName(result.to)}',
+                                    style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
-                        ],
-                        const Spacer(),
+                        ),
                         IconButton(
                           tooltip: 'Kopyala',
                           onPressed: result == null ? null : () => _copy(result.translation),
@@ -437,6 +619,36 @@ class _MainWindowState extends State<MainWindow> {
         ),
       ],
     );
+  }
+
+  Widget _translateTab() {
+    final page = KeyedSubtree(key: _translateKey, child: _translatePage());
+    if (!_showWelcome) return page;
+    return ListView(
+      children: [
+        WelcomeCard(
+          first: _firstLanguage,
+          second: _secondLanguage,
+          onFirst: (v) => _chooseLanguage(first: v),
+          onSecond: (v) => _chooseLanguage(second: v),
+          setup: _setup,
+          plan: _plan,
+          progress: _progress,
+          catalogLoading: _loadingCatalog,
+          catalogError: _catalogError,
+          onRetryCatalog: () => _loadCatalog(refresh: true),
+          onDownload: _downloadWelcomePacks,
+          onDismiss: () => setState(() => _welcomeDismissed = true),
+        ),
+        const SizedBox(height: 18),
+        SizedBox(height: 460, child: page),
+      ],
+    );
+  }
+
+  void _openTab(int tab) {
+    setState(() => _tab = tab);
+    _loadTab(tab);
   }
 
   Widget _panelFooter(List<Widget> children) => Padding(
@@ -669,7 +881,14 @@ class _MainWindowState extends State<MainWindow> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(_pluginMeta[plugin.name]?.$1 ?? plugin.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(_pluginMeta[plugin.name]?.$1 ?? plugin.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                              ],
+                            ),
                             const SizedBox(height: 2),
                             Text(plugin.description, style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
                           ],
@@ -677,29 +896,32 @@ class _MainWindowState extends State<MainWindow> {
                       ),
                       Switch(
                         value: plugin.enabled,
-                        onChanged: _pluginActions.contains(plugin.name) ? null : (value) => _changePlugin(plugin, {'enabled': value}),
+                        onChanged: _pluginActions.contains(plugin.name)
+                            ? null
+                            : (value) => _changePlugin(plugin, {'enabled': value}),
                       ),
                     ],
                   ),
-                  if (plugin.name == 'ocr' && plugin.enabled) ...[
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        const SizedBox(width: 54),
-                        Expanded(
-                          child: TextField(
-                            controller: _ocrLanguages,
-                            decoration: const InputDecoration(labelText: 'Tanınacak diller (Tesseract)', hintText: 'eng+tur'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        OutlinedButton(
-                          onPressed: _pluginActions.contains(plugin.name) ? null : () => _changePlugin(plugin, {'languages': _ocrLanguages.text.trim()}),
-                          child: const Text('Kaydet'),
-                        ),
-                      ],
+                  if (plugin.name == 'ocr' && plugin.enabled)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12, right: 4),
+                      child: OcrSettings(
+                        languages: _ocr,
+                        error: _ocrError,
+                        unsupported: _ocrUnsupported,
+                        selected: plugin.languages,
+                        textController: _ocrLanguages,
+                        busy: _pluginActions.contains(plugin.name),
+                        shortcuts: _shortcuts,
+                        onSave: (value) => _changePlugin(plugin, {'languages': value}),
+                        onRefresh: () {
+                          _loadPlugins();
+                          _loadOcrLanguages();
+                        },
+                        onCopy: _copy,
+                        onChangeShortcut: _showShortcuts,
+                      ),
                     ),
-                  ],
                 ],
               ),
             ),
@@ -766,7 +988,7 @@ class _MainWindowState extends State<MainWindow> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Text(_config == null ? 'Daemon bağlı değil' : 'Arka planda çalışıyor', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                    Expanded(child: Text(_config == null ? 'Daemon bağlı değil' : 'Arka planda çalışıyor', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -795,22 +1017,23 @@ class _MainWindowState extends State<MainWindow> {
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
-          onTap: () {
-            setState(() => _tab = index);
-            _loadTab(index);
-          },
+          onTap: () => _openTab(index),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
               children: [
                 Icon(icon, size: 20, color: selected ? scheme.primary : scheme.onSurfaceVariant),
                 const SizedBox(width: 12),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected ? scheme.primary : scheme.onSurface,
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      color: selected ? scheme.primary : scheme.onSurface,
+                    ),
                   ),
                 ),
               ],
@@ -855,13 +1078,19 @@ class _MainWindowState extends State<MainWindow> {
                             Icon(Icons.error_outline, size: 18, color: Theme.of(context).colorScheme.onErrorContainer),
                             const SizedBox(width: 10),
                             Expanded(child: Text(message, style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer))),
-                            TextButton(onPressed: () => _loadTab(_tab == 0 ? 4 : _tab), child: const Text('Yeniden dene')),
+                            if (_tab == 0 && errorHint(_translateError) != null)
+                              TextButton(
+                                onPressed: () => _openTab(errorHint(_translateError)!.tab),
+                                child: Text(errorHint(_translateError)!.action),
+                              )
+                            else
+                              TextButton(onPressed: () => _loadTab(_tab == 0 ? 4 : _tab), child: const Text('Yeniden dene')),
                           ],
                         ),
                       ),
                     Expanded(
                       child: switch (_tab) {
-                        0 => _translatePage(),
+                        0 => _translateTab(),
                         1 => _historyPage(),
                         2 => _packsPage(),
                         3 => _pluginsPage(),
@@ -869,6 +1098,15 @@ class _MainWindowState extends State<MainWindow> {
                           api: api,
                           config: _config,
                           status: _status,
+                          shortcuts: _shortcuts,
+                          shortcutsError: _shortcutsError,
+                          onShortcutsChanged: (state) {
+                            _shortcutRevision++;
+                            _acceptShortcuts(state);
+                          },
+                          onReloadShortcuts: _loadShortcuts,
+                          focusShortcuts: _focusShortcuts,
+                          onShortcutsFocused: () => _focusShortcuts = false,
                           onSaved: () {
                             _loadConfig();
                             _loadStatus();

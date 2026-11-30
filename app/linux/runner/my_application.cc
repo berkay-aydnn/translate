@@ -2,24 +2,87 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include <glib/gstdio.h>
+#include <unistd.h>
+
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  // Ekrandan çeviride pencere, bu dosya oluşana dek (bölge seçilene dek) gizlidir.
+  gchar* show_file;
+  pid_t parent;
+  gint64 deadline;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+static gboolean wait_for_show_cb(gpointer data) {
+  MyApplication* self = MY_APPLICATION(data);
+  GList* windows = gtk_application_get_windows(GTK_APPLICATION(self));
+  if (windows != nullptr && g_unlink(self->show_file) == 0) {
+    gtk_window_present(GTK_WINDOW(windows->data));
+    g_object_unref(self);
+    return G_SOURCE_REMOVE;
+  }
+  // Komut satırı aracı ölürse gizli süreç geride kalmasın.
+  if (windows == nullptr || getppid() != self->parent ||
+      g_get_monotonic_time() > self->deadline) {
+    // Araç dosyayı yazıp hemen çıkmış olabilir.
+    if (windows != nullptr && g_unlink(self->show_file) == 0) {
+      gtk_window_present(GTK_WINDOW(windows->data));
+    } else {
+      _exit(0);
+    }
+    g_object_unref(self);
+    return G_SOURCE_REMOVE;
+  }
+  return G_SOURCE_CONTINUE;
+}
+
 // Pencereyi ilk Flutter karesi hazır olduğunda göster.
 static void first_frame_cb(MyApplication* self, FlView* view) {
-  gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+  if (self->show_file == nullptr) {
+    gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+    return;
+  }
+  g_object_ref(self);
+  g_timeout_add(15, wait_for_show_cb, self);
+}
+
+// Pencere simgesi: temada uygulama simgesi yoksa (paket kurulmadan, doğrudan
+// derleme klasöründen çalıştırma) bundle içindeki PNG kullanılır.
+// Wayland'de simge yine app_id ile eşleşen .desktop dosyasından gelir.
+static void set_window_icon() {
+  if (gtk_icon_theme_has_icon(gtk_icon_theme_get_default(), APPLICATION_ID)) {
+    gtk_window_set_default_icon_name(APPLICATION_ID);
+    return;
+  }
+  g_autofree gchar* executable = g_file_read_link("/proc/self/exe", nullptr);
+  if (executable == nullptr) return;
+  g_autofree gchar* directory = g_path_get_dirname(executable);
+  g_autofree gchar* icon = g_build_filename(
+      directory, "data", APPLICATION_ID ".png", nullptr);
+  g_autoptr(GError) error = nullptr;
+  if (!gtk_window_set_default_icon_from_file(icon, &error)) {
+    g_warning("Pencere simgesi yüklenemedi: %s", error->message);
+  }
 }
 
 // Uygulama penceresini oluştur.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
 
+  for (char** arg = self->dart_entrypoint_arguments; *arg != nullptr; arg++) {
+    if (g_str_has_prefix(*arg, "--ocr-file=")) {
+      self->show_file = g_strconcat(*arg + strlen("--ocr-file="), ".show", nullptr);
+      self->parent = getppid();
+      self->deadline = g_get_monotonic_time() + 135 * G_TIME_SPAN_SECOND;
+    }
+  }
+
+  set_window_icon();
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
   bool popup = g_strv_contains(
@@ -75,6 +138,7 @@ static gboolean my_application_local_command_line(GApplication* application,
 // Argümanları serbest bırak.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  g_clear_pointer(&self->show_file, g_free);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
@@ -91,6 +155,8 @@ static void my_application_init(MyApplication* self) {}
 MyApplication* my_application_new() {
   // Masaüstü ortamının pencereyi uygulama kimliğiyle tanımasını sağla.
   g_set_prgname(APPLICATION_ID);
+  // Görev yöneticisi ve pencere listelerinde görünen ad.
+  g_set_application_name("Çeviri");
 
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",

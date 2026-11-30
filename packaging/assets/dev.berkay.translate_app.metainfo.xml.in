@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.berkay.translate_app</id>
+  <metadata_license>FSFAP</metadata_license>
+  <project_license>MIT AND MPL-2.0 AND CC-BY-SA-4.0</project_license>
+
+  <name>Translate</name>
+  <name xml:lang="tr">Çeviri</name>
+
+  <summary>Online and offline desktop translator</summary>
+  <summary xml:lang="tr">Çevrimiçi ve çevrimdışı masaüstü çeviri aracı</summary>
+
+  <description>
+    <p>
+      Translate is a lightweight Linux desktop translator with a Rust daemon
+      and a Flutter user interface. Select text anywhere on the desktop and
+      trigger a keyboard shortcut to view an instant popup translation.
+    </p>
+    <p>
+      It supports online translation providers and falls back automatically to
+      local offline Bergamot/Firefox Translations models via fxtranslate.
+    </p>
+    <p xml:lang="tr">
+      Çeviri, Rust tabanlı arka plan servisi ve Flutter arayüzü ile çalışan
+      hafif bir Linux masaüstü çeviri aracıdır. Herhangi bir yerde metin seçip
+      kısayola basarak anında popup çeviri görebilirsiniz.
+    </p>
+    <p xml:lang="tr">
+      Çevrimiçi sağlayıcıları destekler ve çevrimdışı durumda fxtranslate
+      üzerinden yerel Bergamot/Firefox Translations modellerine otomatik geçer.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">dev.berkay.translate_app.desktop</launchable>
+
+  <url type="homepage">https://github.com/berkay-aydnn/translate</url>
+  <url type="bugtracker">https://github.com/berkay-aydnn/translate/issues</url>
+
+  <developer_name>berkay-aydnn</developer_name>
+
+  <categories>
+    <category>Utility</category>
+    <category>Office</category>
+  </categories>
+
+  <provides>
+    <binary>translate-cli</binary>
+  </provides>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="@VERSION@" date="@DATE@">
+      <description>
+        <p>Linux desktop release with Rust daemon and Flutter UI.</p>
+      </description>
+    </release>
+  </releases>
+</component>

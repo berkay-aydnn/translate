@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98"/>
+      <stop offset="100%" stop-color="#EFF6FF" stop-opacity="0.92"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="224" height="224" rx="48" fill="url(#bg)"/>
+  <rect x="42" y="48" width="112" height="98" rx="20" fill="url(#card)"/>
+  <path d="M98 70 L74 126 H86 L91 113 H105 L110 126 H122 L98 70 Z M94 103 L98 90 L102 103 Z" fill="#1D4ED8"/>
+  <rect x="102" y="110" width="112" height="98" rx="20" fill="#0F172A" fill-opacity="0.88" stroke="#99F6E4" stroke-width="4"/>
+  <path d="M126 142 H190 M158 130 V142 M138 142 C142 162 154 176 178 186 M176 142 C170 162 156 176 134 186" fill="none" stroke="#F8FAFC" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M170 68 H194 C202 68 208 74 208 82 V94 M198 84 L208 96 L218 84" fill="none" stroke="#CCFBF1" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M86 188 H62 C54 188 48 182 48 174 V162 M38 172 L48 160 L58 172" fill="none" stroke="#DBEAFE" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
