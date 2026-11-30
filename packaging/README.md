@@ -37,12 +37,12 @@ Paket kurulduktan sonra (ör. `sudo dnf install ./translate-*.rpm` veya `sudo ap
 ### 1. Kullanıcı kurulumu
 
 ```bash
-translate-cli setup                      # --shortcut Alt+Q (varsayılan), --no-service, --no-shortcut, --dry-run
+translate-cli setup                      # --shortcut Alt+Q, --ocr-shortcut Alt+Shift+Q (varsayılanlar), --no-service, --no-shortcut, --dry-run
 ```
 
-Komut `/usr/lib/systemd/user/translate.service` servisini etkinleştirip başlatır, KDE Plasma ya da GNOME'da `translate-cli popup`
-kısayolunu atar ve KDE'de popup için KWin kuralını ekler. Tekrar çalıştırılabilir; `translate-cli setup --remove` geri alır.
-Diğer masaüstlerinde (Sway, Hyprland, i3, XFCE vb.) kısayol yapılandırmanıza `translate-cli popup` komutunu elle ekleyin.
+Komut `/usr/lib/systemd/user/translate.service` servisini etkinleştirip başlatır, KDE Plasma ya da GNOME'da `translate-cli popup` (Alt+Q)
+ve `translate-cli ocr` (Alt+Shift+Q) kısayollarını atar ve KDE'de popup için KWin kuralını ekler. Tekrar çalıştırılabilir; `translate-cli setup --remove` geri alır.
+Diğer masaüstlerinde (Sway, Hyprland, i3, XFCE vb.) kısayol yapılandırmanıza `translate-cli popup` ve `translate-cli ocr` komutlarını elle ekleyin.
 
 Durum ve günlük kontrolü:
 
@@ -111,7 +111,7 @@ FUSE bulunmayan ortamlarda (ör. konteyner veya FUSE2 eksik sistemler) `--appima
      ~/.local/opt/translate-appimage/usr/bin/translate-cli setup
      ```
 2. **Masaüstü entegrasyonu:** AppImage kendiliğinden bir şey kurmaz. `setup`, kullanıcı servisini, kısayolu, KWin kuralını ve
-   uygulama menüsü girdisini yazar (simge sistem temasından alınır). Tam masaüstü entegrasyonu için RPM veya DEB paketleri önerilir.
+   uygulama menüsü girdisini yazar (simge `~/.local/share/icons/hicolor` altına yazılır). Tam masaüstü entegrasyonu için RPM veya DEB paketleri önerilir.
 3. **Sistem kütüphaneleri:** AppImage, GTK3 (`libgtk-3`), `libstdc++`, `libnotify` (`notify-send`) ve isteğe bağlı pano/OCR araçlarını ana sistemden kullanır.
 
 ## Paketleri Derleme ve Doğrulama

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `install-linux.sh` kurulumunu (ve eski Node kurulumunu) kaldırır.
+# `install-linux.sh` kurulumunu (kısayollar ve simgeler dahil) ve eski Node kurulumunu kaldırır.
 # Ayarlar (~/.config/translate), geçmiş ve paketler varsayılan olarak korunur.
 #   PURGE=1 ./scripts/uninstall-linux.sh   # ayarları, geçmişi ve paketleri de sil
 #

@@ -31,7 +31,13 @@ Dosyayı oluşturup aşağıdaki ayarı ekleyin. Dosya zaten varsa diğer eklent
 
 `enabled` yalnızca JSON değeri `true` olduğunda OCR’ı açar. `languages` OCR’ın tanıyacağı Tesseract dilleridir. Kodları `+` ile ayırın ve karşılık gelen dil paketlerini kurun. Alan belirtilmezse varsayılan `eng+tur` kullanılır. Çevirinin kaynak ve hedef dilini daemon belirler. İsterseniz komuta `--from en` veya `--to tr` ekleyebilirsiniz.
 
-## KDE kısayolu
+## Kısayol
+
+`translate-cli setup` KDE ve GNOME'da **Alt+Shift+Q** kısayolunu atar (`--ocr-shortcut` ile değiştirilebilir). Tuş doluysa atama
+yapılmaz ve uyarı verilir; kısayolu uygulamanın ayarlarından seçebilirsiniz. Eklenti kapalıyken kısayola basılırsa bildirim,
+*Eklentiler* bölümünden açmanızı söyler.
+
+Diğer masaüstlerinde ya da elle eklemek isterseniz (KDE örneği):
 
 1. Sistem Ayarları’nda **Klavye → Kısayollar** sayfasını açın.
 2. **Yeni Ekle → Komut veya Betik** ile aşağıdaki komutu ekleyin. KDE oturumunun `PATH` değişkeninde `translate-cli` yoksa tam yolunu (AppImage’da AppImage dosyasının yolunu) girin.

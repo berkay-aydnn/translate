@@ -81,18 +81,20 @@ Kaldırmak için `./scripts/uninstall-linux.sh` (`PURGE=1` ile ayarlar, geçmiş
 ### `translate-cli setup`
 
 ```bash
-translate-cli setup [--shortcut Alt+Q] [--no-service] [--no-shortcut] [--dry-run]
+translate-cli setup [--shortcut Alt+Q] [--ocr-shortcut Alt+Shift+Q] [--no-service] [--no-shortcut] [--dry-run]
 translate-cli setup --remove
 ```
 
 1. `translate.service` systemd kullanıcı servisini etkinleştirip başlatır. Paketli kurulumda
    `/usr/lib/systemd/user/translate.service` kullanılır; diğerlerinde `~/.config/systemd/user/` altına yazılır.
-2. Kısayolu atar (KDE Plasma ya da GNOME; diğer masaüstlerinde çalıştırılacak komutu yazar).
+2. Kısayolları atar: seçimi çevir **Alt+Q**, ekrandan çevir **Alt+Shift+Q** (KDE Plasma ya da GNOME; diğer masaüstlerinde
+   çalıştırılacak komutları yazar). Tuş başka uygulamadaysa uyarır ve atamaz. Sonradan değiştirdiğiniz ya da sildiğiniz kısayol,
+   seçenek açıkça verilmedikçe korunur.
 3. KDE'de popup'ı imlecin altında ve her zaman üstte açan KWin kuralını ekler; diğer kurallar korunur.
 
 Komut tekrar tekrar çalıştırılabilir. `--dry-run` hiçbir şey yazmaz. Değiştirilen KDE dosyaları `*.translate-yedek`
 adıyla, değiştirilen GNOME değerleri `~/.config/translate/gnome-kisayol.translate-yedek` dosyasında saklanır.
-Dil paketi kurmaz. `--remove` servisi ve kısayolu kaldırır; ayarlar, paketler ve geçmiş korunur.
+Dil paketi kurmaz. `--remove` servisi, kısayolları ve simgeleri kaldırır; ayarlar, paketler ve geçmiş korunur.
 
 **Eski Node.js kurulumundan geçiş:** `setup`, yeni sürümü gölgeleyen eski dosyaları (`translate.service`,
 `~/.local/bin/translate-cli` ve bunları kullanan başlatıcılar) silmeden `.node-yedek` adıyla taşır ve ne yaptığını yazar.

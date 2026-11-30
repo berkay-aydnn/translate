@@ -6,7 +6,7 @@
 #   ./scripts/install-linux.sh --shortcut Ctrl+Alt+Y        # ya da SHORTCUT="Ctrl+Alt+Y"
 #   ./scripts/install-linux.sh --dry-run                    # derler, kullanıcı dizinine yazmaz
 #
-# Diğer argümanlar da `translate-cli setup` komutuna aktarılır (--no-service, --no-shortcut).
+# Diğer argümanlar da `translate-cli setup` komutuna aktarılır (--ocr-shortcut, --no-service, --no-shortcut).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -69,7 +69,7 @@ else
   warn "Flutter arayüzü derlenmemiş ($BUNDLE). Derlemek için: (cd app && flutter build linux --release)"
 fi
 
-# --- 3. Kullanıcı kurulumu (servis, kısayol, KWin kuralı) ---------------------
+# --- 3. Kullanıcı kurulumu (servis, kısayollar, simgeler, KWin kuralı) --------
 # setup, eski Node sarmalayıcısını ($BIN/translate-cli) kenara alır; bağlantı ondan sonra kurulur.
 STATUS=0
 "$LIB/translate-cli" setup "${ARGS[@]}" || STATUS=$?

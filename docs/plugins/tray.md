@@ -4,7 +4,7 @@ Translate daemon’u için KDE StatusNotifierItem (`org.kde.StatusNotifierItem`)
 
 ## Ne yapar?
 
-- KDE Plasma sistem tepsisinde `accessories-dictionary` simgesi ve aktif motoru gösteren ipucu (**Otomatik** / **Çevrimiçi** / **Çevrimdışı**) gösterir.
+- KDE Plasma sistem tepsisinde uygulamanın kendi simgesini (ikiliye gömülü, simge temasından bağımsız) ve aktif motoru gösteren ipucu (**Otomatik** / **Çevrimiçi** / **Çevrimdışı**) gösterir.
 - **Sol tık:** Seçili metni çevirir (`translate-cli popup`).
 - **Sağ tık menüsü:**
   - **Seçimi çevir** — seçili metni çevirir (`translate-cli popup`).

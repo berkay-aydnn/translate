@@ -27,6 +27,7 @@ Daemon yalnızca `http://127.0.0.1:<port>/v1` adresinde dinler. Varsayılan port
 |---|---|
 | `~/.config/translate/config.json` | Genel ayarlar (aşağıdaki `GET /config`); API anahtarları içerdiği için `0600` |
 | `~/.config/translate/plugins.json` | Eklentilerin açma/kapama kaynağı |
+| `~/.config/translate/shortcuts.json` | Hangi kısayolların daha önce atandığı (`setup` silinen kısayolu geri getirmesin); tuşlar masaüstünde durur |
 | `~/.config/translate/packs.json` | Kurulu dil paketleri kaydı |
 | `~/.local/share/translate/packs/<from>-<to>/` | Paket dosyaları + `pack.json` |
 | `~/.local/share/translate/history.json` | Son çeviriler |
@@ -125,6 +126,33 @@ Bilinen eklentiler (hepsi varsayılan **kapalı**):
 
 `plugins.json` elle değiştirilirse daemon bunu algılar (inotify) ve uygular.
 
+### Kısayollar
+Tuşların kaynağı masaüstüdür (KDE KGlobalAccel, GNOME gsettings); her istekte gerçek değer okunur.
+
+- `GET /shortcuts` →
+  `{ "supported": true, "desktop": "kde|gnome|other", "reason": null, "items": [ { "id": "popup", "label": "Seçimi çevir", "keys": "Alt+Q", "default": "Alt+Q" }, { "id": "ocr", "label": "Ekrandan çevir", "keys": "Alt+Shift+Q", "default": "Alt+Shift+Q" } ] }`
+  `keys: ""` atanmamış demektir. Desteklenmeyen masaüstünde `supported: false` ve `reason` dolu gelir.
+- `POST /shortcuts/check` `{ "id": "popup", "keys": "shift+alt+q" }` →
+  `{ "ok": true, "normalized": "Alt+Shift+Q", "conflict": null, "warning": null }`. Hiçbir şey değiştirmez. Çakışmada `ok: false`
+  ve `conflict: { "app": "Spectacle", "action": "..." }`. `warning`, yalnız yaygın uygulama içi kısayollarda doludur
+  (`Ctrl+C`, `Alt+F4`…) ve `ok` değerini etkilemez; diğer uygulama içi kısayollar saptanamaz.
+- `PATCH /shortcuts/<popup|ocr>` `{ "keys": "Ctrl+Alt+Y", "force"?: true }` → `GET /shortcuts` gövdesi. `keys: ""` kısayolu kaldırır.
+  `force` yalnız `warning` içindir. Başka uygulamanın etkin kısayolu hiçbir durumda alınmaz ya da silinmez.
+  Atama başarısız olursa ya da araya başka uygulama girerse eski kısayol geri gelir.
+
+| HTTP | Kod | Anlamı |
+|---|---|---|
+| 400 | `invalid_shortcut` | Çözümlenemeyen tuş, değiştiricisiz ya da yalnız Shift'li tuş (Shift+F1…F12 geçerlidir) |
+| 400 | `bad_request` | `keys`/`id` yok ya da yanlış tipte |
+| 404 | `not_found` | Bilinmeyen kısayol kimliği |
+| 409 | `shortcut_conflict` | Tuş dolu (iletide uygulama ve eylem adı) ya da `warning` var ve `force` verilmedi |
+| 501 | `shortcuts_unsupported` | Masaüstü desteklenmiyor ya da kısayol hizmetine ulaşılamıyor |
+| 500 | `shortcut_failed` | Masaüstü kısayolu kabul etmedi |
+
+### `GET /ocr/languages`
+`{ "installed": ["eng", "tur"], "selected": ["eng", "tur"], "tesseract": true }` — kurulu Tesseract dilleri (`osd` ve `equ` hariç) ve
+`ocr` eklentisinde seçili olanlar. Tesseract yoksa ya da 5 sn içinde yanıt vermezse `tesseract: false`, `installed: []`.
+
 ### `GET /events` (Server-Sent Events)
 Olaylar (`event:` adı → `data:` JSON):
 - `hello` → `{ version, api }`
@@ -134,6 +162,7 @@ Olaylar (`event:` adı → `data:` JSON):
 - `pack-progress` → `{ id, received, total }`
 - `plugins` → `{ plugins: [...] }`
 - `history` → `{ items: [] }` (temizlenince)
+- `shortcuts` → `GET /shortcuts` gövdesi (API üzerinden değişince; masaüstü ayarlarındaki değişiklik olay üretmez)
 
 25 saniyede bir `: ping` yorum satırı gelir.
 
