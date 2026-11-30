@@ -272,7 +272,7 @@ impl Translator {
 
         let mut r = call(target)?;
         // Metin zaten hedef dildeyse (ör. Türkçe seçildi) alternatif dile çevir.
-        if from == "auto" && r.from == target && cfg.alternate_language != target {
+        if from == "auto" && same_detected(&r.from, target) && cfg.alternate_language != target {
             r = call(&cfg.alternate_language)?;
         }
         let mut out = result_map(r.translation, &r.from, &r.to, r.provider);
@@ -316,6 +316,11 @@ impl Translator {
         }
         Ok(out)
     }
+}
+
+/// DeepL Çince'yi yalnız "zh" bildirir; hedef zh-Hans/zh-Hant ise de aynı dil sayılır.
+fn same_detected(detected: &str, target: &str) -> bool {
+    detected == target || (detected == "zh" && target.starts_with("zh-"))
 }
 
 /// Alan sırası JS'teki sonuç nesnesiyle aynıdır.
@@ -830,5 +835,11 @@ mod tests {
             "Uygun çevrimdışı paket kurulu değil. Hiç çevrimdışı dil paketi kurulu değil (ör. `translate-cli packs install en-tr`). Çevrimiçi çeviri de yapılamadı: Çevrimiçi servise kısa süre önce ulaşılamadı (fetch failed)"
         );
         assert!(s.events.try_recv().is_err());
+    }
+
+    #[test]
+    fn deepl_cince_hedefle_eslesir() {
+        assert!(same_detected("zh", "zh-Hans") && same_detected("tr", "tr"));
+        assert!(!same_detected("zh-Hans", "zh-Hant") && !same_detected("en", "zh-Hans"));
     }
 }

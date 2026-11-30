@@ -163,14 +163,32 @@ fn config_port(file: &Path) -> u16 {
         .map_or(DEFAULT_PORT, |n| n as u16)
 }
 
+/// Port Linux'un geçici port aralığında: sıradan bir giden bağlantı onu kapanıştan sonra ~60 sn (TIME_WAIT) tutabilir.
+/// Portu dinleyen biri varsa hemen hata verilir; yoksa boşalması beklenir.
+const BIND_WAIT: Duration = Duration::from_secs(65);
+
 fn bind(port: u16) -> Result<TcpListener> {
-    TcpListener::bind(("127.0.0.1", port)).map_err(|e| {
-        if e.kind() == io::ErrorKind::AddrInUse {
-            AppError::new(500, "error", format!("Port {port} kullanımda. Daemon zaten çalışıyor olabilir (translate-cli status)."))
-        } else {
-            e.into()
+    let deadline = std::time::Instant::now() + BIND_WAIT;
+    loop {
+        match TcpListener::bind(("127.0.0.1", port)) {
+            Ok(listener) => return Ok(listener),
+            Err(e) if e.kind() == io::ErrorKind::AddrInUse => {
+                if has_listener(port) || std::time::Instant::now() >= deadline {
+                    return Err(AppError::new(500, "error", format!("Port {port} kullanımda. Daemon zaten çalışıyor olabilir (translate-cli status).")));
+                }
+                thread::sleep(Duration::from_millis(500));
+            }
+            Err(e) => return Err(e.into()),
         }
-    })
+    }
+}
+
+fn has_listener(port: u16) -> bool {
+    match std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(300)) {
+        // Aynı porttan kendine bağlanma (TCP self-connect) dinleyici sayılmaz.
+        Ok(s) => s.local_addr().ok() != s.peer_addr().ok(),
+        Err(e) => e.kind() != io::ErrorKind::ConnectionRefused,
+    }
 }
 
 fn limit_malloc_arenas() {

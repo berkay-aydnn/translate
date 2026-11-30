@@ -7,7 +7,7 @@
  *   node rust/tests/compat.mjs
  *
  * Kurallar:
- * - Yalnız geçici TRANSLATE_APP_HOME ve 47981/47982 (+ dayanıklılık için 47983-47986) portları kullanılır.
+ * - Yalnız geçici TRANSLATE_APP_HOME ve 27981/27982 (+ dayanıklılık için 27983-27986) portları kullanılır.
  * - ~/.config/translate ve ~/.local/share/translate'e ASLA yazılmaz (paketler yalnız okunup kopyalanır).
  * - Çeviriler yalnız engine:"offline" ile yapılır; Google/Mozilla'ya hiç istek atılmaz.
  * - Pano/bildirim/pencere açılmaz (DISPLAY ve WAYLAND_DISPLAY temizlenir).
@@ -28,9 +28,9 @@ const JS_CLI = path.join(REPO_ROOT, 'daemon', 'bin', 'translate-cli.js');
 const RUST_CLI = path.join(REPO_ROOT, 'rust', 'target', 'release', 'translate-cli');
 const SOURCE_PACKS = path.join(os.homedir(), '.local', 'share', 'translate', 'packs');
 
-const PORT_JS = 47981;
-const PORT_RUST = 47982;
-const PORT_RES_BASE = 47983;
+const PORT_JS = 27981;
+const PORT_RUST = 27982;
+const PORT_RES_BASE = 27983;
 
 /**
  * Kabul edilen, gerekçeli farklar listesi.
@@ -44,6 +44,7 @@ export const ACCEPTED_DIFFS = {
   maxConnections: 'Rust sunucusu DoS koruması için 64 eşzamanlı bağlantı sınırıyla 503 busy döndürür; JS sınırsızdır.',
   bodyTooLarge: 'JS server.js >1MB gövdede req.destroy() çağrısını send(413) yazamadan yaptığı için soketi 0 baytla kapatır; Rust 413 too_large JSON yanıtını temiz biçimde iletir.',
   nullFromField: 'POST /v1/translate gövdesinde from:null gönderilince JS destructuring varsayılanı (from="auto") yalnız undefined için çalıştığından null metne dönüşür (503 no_pack); Rust from:null değerini to:null/engine:null ile tutarlı biçimde "auto" sayar.',
+  dictionaryText: 'Sözlük eklentisinin verisi resmî olmayan Google uç noktasındandı; Rust açıklaması kullanılamadığını söyler.',
   googleApiKey: 'Dağıtılan sürümde resmî olmayan Google uç noktası yok; Google Cloud kullanıcının anahtarıyla çalışır. Rust ayarlarında ve config görünümünde googleApiKey (deeplApiKey ardından) ile hasGoogleApiKey (en sonda) bulunur, JS\'te yoktur.',
   statusOnline: 'Rust status.online, seçili sağlayıcının anahtarı yoksa ya da engine offline ise false döner (çevrimiçi çeviri yapılamaz); JS anahtarsız uç noktayı kullandığından true der.',
   onlyRustNoApiKey: 'engine:"online" ve anahtar yokken Rust 400 no_api_key döner; JS anahtarsız uç noktaya istek atacağından yalnız Rust sınanır.',
@@ -389,6 +390,13 @@ function applyAcceptedDiffs(label, jsVal, rustVal) {
   if (!isObject(jsVal) || !isObject(rustVal)) return [jsVal, rustVal];
   const js = { ...jsVal };
   const rust = { ...rustVal };
+  if (Array.isArray(js.plugins) && Array.isArray(rust.plugins)) {
+    const jd = js.plugins.find((p) => p.name === 'dictionary');
+    const i = rust.plugins.findIndex((p) => p.name === 'dictionary');
+    assert.equal(jd?.description, 'Tek kelimelik seçimlerde kelime türü ve eş anlamlılarını gösterir (yalnız çevrimiçi).');
+    assert.equal(rust.plugins[i]?.description, 'Bu sürümde kullanılamıyor: çevrimiçi sağlayıcılar sözlük verisi sunmuyor.');
+    rust.plugins = rust.plugins.map((p, k) => (k === i ? { ...p, description: jd.description } : p));
+  }
   if ('deeplApiKey' in js) {
     const keys = Object.keys(rust);
     assert.ok(!('googleApiKey' in js) && !('hasGoogleApiKey' in js), `${label}: JS googleApiKey alanı beklenmiyordu`);
@@ -932,7 +940,7 @@ async function runCompatSuite() {
       compareCli('history abc', ['history', 'abc'], { historyStdout: true });
 
       // Kapalı portta status (exit 3) ve stop (exit 0)
-      const closedPort = 47989;
+      const closedPort = 27989;
       const jStOff = runCli('js', jsD.home, closedPort, ['status']);
       const rStOff = runCli('rust', rustD.home, closedPort, ['status']);
       assert.equal(rStOff.status, 3);
