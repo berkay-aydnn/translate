@@ -1,0 +1,15 @@
+[Unit]
+Description=Translate daemon (online/offline desktop translator)
+Documentation=https://github.com/berkay-aydnn/translate
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/translate-cli daemon
+Restart=on-failure
+RestartSec=2
+Nice=5
+
+[Install]
+WantedBy=graphical-session.target
