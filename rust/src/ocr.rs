@@ -1,17 +1,17 @@
 //! Karşılığı: daemon/src/ocr.js
 //!
-//! OCR eklentisi köprüsü. Asıl iş plugins/ocr/bin/translate-ocr.js'tedir (bölge seçimi → tesseract → POST /v1/translate).
-//! Daemon bu CLI'ı yalnızca istek geldiğinde ve eklenti açıksa başlatır; kapalıyken hiçbir şey yüklenmez.
+//! OCR eklentisi köprüsü. Asıl iş `ocr_cli` modülündedir (bölge seçimi → tesseract → POST /v1/translate).
+//! Daemon aynı binary'yi `ocr-cli` argümanıyla yalnızca istek geldiğinde ve eklenti açıksa ayrı süreç
+//! olarak başlatır; kapalıyken hiçbir şey çalışmaz.
 use crate::{
     error::{AppError, Result},
-    plugin_host::{find_entry, node_command, plugin_roots},
     plugins::PluginManager,
 };
 use serde_json::{Map, Value};
 use std::{
     ffi::OsString,
     io::{self, Read},
-    path::{Path, PathBuf},
+    os::unix::process::CommandExt,
     process::{Child, Command, ExitStatus, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -21,7 +21,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-const ENTRY: &str = "ocr/bin/translate-ocr.js";
+/// Çalışan binary'nin kendisi (dosya güncellense de aynı sürüm).
+const SELF_EXE: &str = "/proc/self/exe";
 /// Kullanıcı bölge seçerken bekleyebilir.
 const TIMEOUT: Duration = Duration::from_secs(120);
 /// SIGTERM sonrası temizlik için tanınan süre.
@@ -33,8 +34,9 @@ const MAX_OUTPUT: usize = 4 << 20;
 pub struct OcrBridge {
     enabled: Box<dyn Fn() -> bool + Send + Sync>,
     port: u16,
-    roots: Vec<PathBuf>,
-    node: OsString,
+    program: OsString,
+    /// `ocr-cli`den önceki argümanlar (yalnız testlerde dolu).
+    prefix: Vec<OsString>,
     timeout: Duration,
     running: AtomicBool,
 }
@@ -52,8 +54,8 @@ impl OcrBridge {
         Self {
             enabled: Box::new(move || plugins.is_enabled("ocr")),
             port,
-            roots: plugin_roots(),
-            node: node_command(),
+            program: SELF_EXE.into(),
+            prefix: Vec::new(),
             timeout: TIMEOUT,
             running: AtomicBool::new(false),
         }
@@ -63,46 +65,84 @@ impl OcrBridge {
         if !(self.enabled)() {
             return Err(AppError::new(409, "plugin_disabled", "Ekrandan çeviri eklentisi kapalı. Ayarlar → Eklentiler bölümünden açın."));
         }
-        let cli = find_entry(&self.roots, ENTRY)
-            .map_err(|p| AppError::new(500, "plugin_missing", format!("OCR eklentisi bulunamadı: {}", p.display())))?;
         if self.running.swap(true, Ordering::SeqCst) {
             return Err(AppError::new(409, "ocr_busy", "Ekrandan çeviri zaten sürüyor"));
         }
         let _busy = Busy(&self.running);
 
         let run = self
-            .run_cli(&cli, &language_args(body))
+            .run_cli(&language_args(body))
             .map_err(|e| AppError::new(500, "ocr_failed", format!("OCR başlatılamadı: {e}")))?;
         interpret(run)
     }
 
-    fn run_cli(&self, cli: &Path, args: &[String]) -> io::Result<Run> {
-        let mut command = Command::new(&self.node);
-        command.arg(cli).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    fn run_cli(&self, args: &[String]) -> io::Result<Run> {
+        let mut command = Command::new(&self.program);
+        command
+            .arg0("translate-cli")
+            .args(&self.prefix)
+            .arg("ocr-cli")
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            // Ayrı süreç grubu: zaman aşımında bölge seçim aracı da (torun süreç) öldürülebilsin.
+            .process_group(0);
         // CLI çeviri isteğini doğru porta göndersin.
         if self.port != 0 {
             command.env("TRANSLATE_APP_PORT", self.port.to_string());
         }
+        // Daemon ölürse CLI de SIGTERM alıp temizlik yapsın (grup ayrıldığı için Ctrl+C ulaşmaz).
+        // SAFETY: fork sonrası yalnız sinyal güvenli prctl çağrılır.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
         let mut child = command.spawn()?;
         let result = collect(&mut child, self.timeout);
         if result.is_err() {
-            let _ = child.kill();
+            signal_group(&child, libc::SIGKILL);
             let _ = child.wait();
         }
         result
     }
 }
 
+/// Yalnız toplanmamış (wait edilmemiş) süreç için çağrılır: grup kimliği o sürece aittir.
+fn signal_group(child: &Child, signal: libc::c_int) {
+    // SAFETY: child henüz toplanmadı; pid'i ve grup kimliği yeniden kullanılamaz.
+    unsafe { libc::kill(-(child.id() as libc::pid_t), signal) };
+}
+
+/// Süreci toplamadan bitip bitmediğine bakar.
+fn has_exited(child: &Child) -> io::Result<bool> {
+    // SAFETY: sıfırlanmış siginfo_t geçerlidir; WNOHANG'de süreç sürüyorsa si_pid 0 kalır.
+    unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        let flags = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+        if libc::waitid(libc::P_PID, child.id(), &mut info, flags) != 0 {
+            let e = io::Error::last_os_error();
+            return if e.kind() == io::ErrorKind::Interrupted { Ok(false) } else { Err(e) };
+        }
+        Ok(info.si_pid() != 0)
+    }
+}
+
 fn language_args(body: &Value) -> Vec<String> {
-    // ^[a-z]{2,3}$
-    let lang = |key: &str| {
-        body.get(key)
-            .and_then(Value::as_str)
-            .filter(|l| (2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase()))
+    // ^[a-z]{2,3}(-[A-Za-z]{2,4})?$
+    let valid = |l: &str| {
+        let (base, sub) = l.split_once('-').map_or((l, None), |(b, s)| (b, Some(s)));
+        (2..=3).contains(&base.len())
+            && base.bytes().all(|b| b.is_ascii_lowercase())
+            && sub.is_none_or(|s| (2..=4).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphabetic()))
     };
     let mut args = Vec::new();
     for key in ["from", "to"] {
-        if let Some(value) = lang(key) {
+        if let Some(value) = body.get(key).and_then(Value::as_str).filter(|l| valid(l)) {
             args.extend([format!("--{key}"), value.to_string()]);
         }
     }
@@ -141,7 +181,7 @@ fn reader(mut pipe: impl Read + Send + 'static, done: mpsc::Sender<()>) -> io::R
     Ok(buffer)
 }
 
-/// stdout/stderr'i eşzamanlı okur, süre aşılırsa süreci sonlandırır ve her durumda toplar.
+/// stdout/stderr'i eşzamanlı okur, süre aşılırsa süreç grubunu sonlandırır ve süreci toplar.
 fn collect(child: &mut Child, timeout: Duration) -> io::Result<Run> {
     let (tx, rx) = mpsc::channel();
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
@@ -152,26 +192,24 @@ fn collect(child: &mut Child, timeout: Duration) -> io::Result<Run> {
 
     let deadline = Instant::now() + timeout;
     let mut open = 2;
-    let mut exited: Option<(ExitStatus, Instant)> = None;
+    let mut exited: Option<Instant> = None;
     let mut timed_out = false;
     let mut killed = false;
-    let status = loop {
-        if exited.is_none() {
-            exited = child.try_wait()?.map(|s| (s, Instant::now()));
+    loop {
+        if exited.is_none() && has_exited(child)? {
+            exited = Some(Instant::now());
         }
-        if let Some((status, at)) = exited {
+        if let Some(at) = exited {
             if open == 0 || at.elapsed() >= DRAIN_GRACE {
-                break status;
+                break;
             }
         } else if Instant::now() >= deadline {
-            // Yalnız toplanmamış sürece sinyal gider: toplayan tek yer yukarıdaki try_wait.
             if !timed_out {
                 timed_out = true;
-                // SAFETY: child henüz toplanmadı, pid ona ait.
-                unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+                signal_group(child, libc::SIGTERM);
             } else if !killed && Instant::now() >= deadline + KILL_GRACE {
                 killed = true;
-                child.kill()?;
+                signal_group(child, libc::SIGKILL);
             }
         }
         let tick = Duration::from_millis(30);
@@ -180,7 +218,12 @@ fn collect(child: &mut Child, timeout: Duration) -> io::Result<Run> {
         } else if rx.recv_timeout(tick).is_ok() {
             open -= 1;
         }
-    };
+    }
+    // CLI çıkmış olsa da SIGTERM'i yok sayan torun süreç kalmasın.
+    if timed_out {
+        signal_group(child, libc::SIGKILL);
+    }
+    let status = child.wait()?;
     let text = |b: &Buffer| String::from_utf8_lossy(&b.lock().unwrap_or_else(|e| e.into_inner())).into_owned();
     Ok(Run { status, timed_out, stdout: text(&stdout), stderr: text(&stderr) })
 }
@@ -216,18 +259,19 @@ fn interpret(run: Run) -> Result<Value> {
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::fs;
+    use std::{fs, path::Path};
 
-    /// "node" yerine /bin/sh; CLI dosyası bir kabuk betiğidir.
+    const ENTRY: &str = "cli.sh";
+
+    /// Kendi binary yerine /bin/sh; "CLI" bir kabuk betiğidir ($1 = ocr-cli).
     fn bridge(script: &str) -> (tempfile::TempDir, OcrBridge) {
         let dir = tempfile::tempdir().unwrap();
-        fs::create_dir_all(dir.path().join("ocr/bin")).unwrap();
         fs::write(dir.path().join(ENTRY), script).unwrap();
         let bridge = OcrBridge {
             enabled: Box::new(|| true),
             port: 4242,
-            roots: vec![dir.path().into()],
-            node: "/bin/sh".into(),
+            program: "/bin/sh".into(),
+            prefix: vec![dir.path().join(ENTRY).into()],
             timeout: Duration::from_secs(10),
             running: AtomicBool::new(false),
         };
@@ -244,9 +288,9 @@ mod tests {
     fn success_passes_arguments_port_and_marks_source() {
         let (_dir, bridge) = bridge(r#"echo gürültü; printf '{"source":"cli","args":"%s","port":"%s","x":1}\n' "$*" "$TRANSLATE_APP_PORT""#);
         let result = bridge.translate(&json!({ "from": "en", "to": "tr", "engine": "x" })).unwrap();
-        assert_eq!(result.to_string(), r#"{"source":"ocr","args":"--from en --to tr","port":"4242","x":1}"#);
+        assert_eq!(result.to_string(), r#"{"source":"ocr","args":"ocr-cli --from en --to tr","port":"4242","x":1}"#);
         let result = bridge.translate(&json!({ "from": "auto", "to": "zh-Hans" })).unwrap();
-        assert_eq!(result["args"], "");
+        assert_eq!(result["args"], "ocr-cli --to zh-Hans");
     }
 
     #[test]
@@ -255,20 +299,21 @@ mod tests {
         assert!(language_args(&json!({ "from": 5, "to": "abcd" })).is_empty());
         assert!(language_args(&Value::Null).is_empty());
         assert_eq!(language_args(&json!({ "to": "deu" })), ["--to", "deu"]);
+        assert_eq!(language_args(&json!({ "from": "pt-BR" })), ["--from", "pt-BR"]);
+        for bad in ["zh-", "zh-H", "zh-Hansx", "zh-Hans-CN", "zh_Hans", "-Hans", "zh-12"] {
+            assert!(language_args(&json!({ "to": bad })).is_empty(), "{bad}");
+        }
     }
 
     #[test]
-    fn disabled_missing_and_unstartable() {
-        let (dir, mut b) = bridge("exit 0");
-        b.node = "/yok/node".into();
+    fn disabled_and_unstartable() {
+        let (_dir, mut b) = bridge("exit 0");
+        b.program = "/yok/translate-cli".into();
         let e = b.translate(&json!({})).unwrap_err();
         assert_eq!((e.status, e.code.as_str()), (500, "ocr_failed"));
         assert!(e.message.starts_with("OCR başlatılamadı: "));
         // Hata sonrası meşgul bayrağı kalmaz.
         assert_eq!(b.translate(&json!({})).unwrap_err().code, "ocr_failed");
-        fs::remove_file(dir.path().join(ENTRY)).unwrap();
-        let e = b.translate(&json!({})).unwrap_err();
-        assert_eq!((e.status, e.code.as_str()), (500, "plugin_missing"));
         b.enabled = Box::new(|| false);
         let e = b.translate(&json!({})).unwrap_err();
         assert_eq!((e.status, e.code.as_str()), (409, "plugin_disabled"));
@@ -310,6 +355,37 @@ mod tests {
         let begun = Instant::now();
         assert_eq!(bridge.translate(&json!({})).unwrap()["ok"], 1);
         assert!(begun.elapsed() < Duration::from_secs(3));
+    }
+
+    fn gone(pid_file: &Path) -> bool {
+        let pid = fs::read_to_string(pid_file).unwrap();
+        let end = Instant::now() + Duration::from_secs(2);
+        loop {
+            // Yok ya da yalnız toplanmayı bekleyen zombi.
+            match fs::read_to_string(format!("/proc/{}/stat", pid.trim())) {
+                Err(_) => return true,
+                Ok(stat) if stat.rsplit(") ").next().is_some_and(|s| s.starts_with('Z')) => return true,
+                Ok(_) if Instant::now() >= end => return false,
+                Ok(_) => thread::sleep(Duration::from_millis(10)),
+            }
+        }
+    }
+
+    #[test]
+    fn timeout_kills_grandchildren() {
+        // İlki: CLI SIGTERM ile çıkar, torun yok sayar. İkincisi: ikisi de yok sayar.
+        for trap in ["trap 'exit 143' TERM", "trap '' TERM"] {
+            let (dir, mut b) = bridge("");
+            let pid = dir.path().join("pid");
+            let script = format!(
+                "{trap}; sh -c 'trap \"\" TERM; exec sleep 30' & echo $! > '{}'; while :; do sleep 0.05; done",
+                pid.display()
+            );
+            fs::write(dir.path().join(ENTRY), script).unwrap();
+            b.timeout = Duration::from_millis(500);
+            assert_eq!(b.translate(&json!({})).unwrap_err().code, "ocr_timeout");
+            assert!(gone(&pid), "{trap}");
+        }
     }
 
     #[test]
