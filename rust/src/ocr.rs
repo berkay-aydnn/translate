@@ -61,7 +61,8 @@ impl OcrBridge {
         }
     }
 
-    pub fn translate(&self, body: &Value) -> Result<Value> {
+    /// `cancelled`: isteği yapan gitti mi; gittiyse bölge seçimi kapatılır (yoksa 120 sn meşgul kalır).
+    pub fn translate(&self, body: &Value, cancelled: &dyn Fn() -> bool) -> Result<Value> {
         if !(self.enabled)() {
             return Err(AppError::new(409, "plugin_disabled", "Ekrandan çeviri eklentisi kapalı. Ayarlar → Eklentiler bölümünden açın."));
         }
@@ -71,12 +72,12 @@ impl OcrBridge {
         let _busy = Busy(&self.running);
 
         let run = self
-            .run_cli(&language_args(body))
+            .run_cli(&language_args(body), cancelled)
             .map_err(|e| AppError::new(500, "ocr_failed", format!("OCR başlatılamadı: {e}")))?;
         interpret(run)
     }
 
-    fn run_cli(&self, args: &[String]) -> io::Result<Run> {
+    fn run_cli(&self, args: &[String], cancelled: &dyn Fn() -> bool) -> io::Result<Run> {
         let mut command = Command::new(&self.program);
         command
             .arg0("translate-cli")
@@ -93,17 +94,22 @@ impl OcrBridge {
             command.env("TRANSLATE_APP_PORT", self.port.to_string());
         }
         // Daemon ölürse CLI de SIGTERM alıp temizlik yapsın (grup ayrıldığı için Ctrl+C ulaşmaz).
-        // SAFETY: fork sonrası yalnız sinyal güvenli prctl çağrılır.
+        let daemon = std::process::id() as libc::pid_t;
+        // SAFETY: fork sonrası yalnız sinyal güvenli prctl ve getppid çağrılır.
         unsafe {
-            command.pre_exec(|| {
+            command.pre_exec(move || {
                 if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong) != 0 {
                     return Err(io::Error::last_os_error());
+                }
+                // Daemon prctl'den önce öldüyse sinyal hiç gelmez.
+                if libc::getppid() != daemon {
+                    return Err(io::ErrorKind::Interrupted.into());
                 }
                 Ok(())
             });
         }
         let mut child = command.spawn()?;
-        let result = collect(&mut child, self.timeout);
+        let result = collect(&mut child, self.timeout, cancelled);
         if result.is_err() {
             signal_group(&child, libc::SIGKILL);
             let _ = child.wait();
@@ -182,7 +188,7 @@ fn reader(mut pipe: impl Read + Send + 'static, done: mpsc::Sender<()>) -> io::R
 }
 
 /// stdout/stderr'i eşzamanlı okur, süre aşılırsa süreç grubunu sonlandırır ve süreci toplar.
-fn collect(child: &mut Child, timeout: Duration) -> io::Result<Run> {
+fn collect(child: &mut Child, timeout: Duration, cancelled: &dyn Fn() -> bool) -> io::Result<Run> {
     let (tx, rx) = mpsc::channel();
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         return Err(io::Error::other("çıktı borusu açılamadı"));
@@ -190,7 +196,7 @@ fn collect(child: &mut Child, timeout: Duration) -> io::Result<Run> {
     let stdout = reader(stdout, tx.clone())?;
     let stderr = reader(stderr, tx)?;
 
-    let deadline = Instant::now() + timeout;
+    let mut deadline = Instant::now() + timeout;
     let mut open = 2;
     let mut exited: Option<Instant> = None;
     let mut timed_out = false;
@@ -203,8 +209,9 @@ fn collect(child: &mut Child, timeout: Duration) -> io::Result<Run> {
             if open == 0 || at.elapsed() >= DRAIN_GRACE {
                 break;
             }
-        } else if Instant::now() >= deadline {
+        } else if timed_out || Instant::now() >= deadline || cancelled() {
             if !timed_out {
+                deadline = Instant::now();
                 timed_out = true;
                 signal_group(child, libc::SIGTERM);
             } else if !killed && Instant::now() >= deadline + KILL_GRACE {
@@ -280,16 +287,16 @@ mod tests {
 
     fn failure(script: &str) -> (u16, String, String) {
         let (_dir, bridge) = bridge(script);
-        let e = bridge.translate(&json!({})).unwrap_err();
+        let e = bridge.translate(&json!({}), &|| false).unwrap_err();
         (e.status, e.code, e.message)
     }
 
     #[test]
     fn success_passes_arguments_port_and_marks_source() {
         let (_dir, bridge) = bridge(r#"echo gürültü; printf '{"source":"cli","args":"%s","port":"%s","x":1}\n' "$*" "$TRANSLATE_APP_PORT""#);
-        let result = bridge.translate(&json!({ "from": "en", "to": "tr", "engine": "x" })).unwrap();
+        let result = bridge.translate(&json!({ "from": "en", "to": "tr", "engine": "x" }), &|| false).unwrap();
         assert_eq!(result.to_string(), r#"{"source":"ocr","args":"ocr-cli --from en --to tr","port":"4242","x":1}"#);
-        let result = bridge.translate(&json!({ "from": "auto", "to": "zh-Hans" })).unwrap();
+        let result = bridge.translate(&json!({ "from": "auto", "to": "zh-Hans" }), &|| false).unwrap();
         assert_eq!(result["args"], "ocr-cli --to zh-Hans");
     }
 
@@ -309,13 +316,13 @@ mod tests {
     fn disabled_and_unstartable() {
         let (_dir, mut b) = bridge("exit 0");
         b.program = "/yok/translate-cli".into();
-        let e = b.translate(&json!({})).unwrap_err();
+        let e = b.translate(&json!({}), &|| false).unwrap_err();
         assert_eq!((e.status, e.code.as_str()), (500, "ocr_failed"));
         assert!(e.message.starts_with("OCR başlatılamadı: "));
         // Hata sonrası meşgul bayrağı kalmaz.
-        assert_eq!(b.translate(&json!({})).unwrap_err().code, "ocr_failed");
+        assert_eq!(b.translate(&json!({}), &|| false).unwrap_err().code, "ocr_failed");
         b.enabled = Box::new(|| false);
-        let e = b.translate(&json!({})).unwrap_err();
+        let e = b.translate(&json!({}), &|| false).unwrap_err();
         assert_eq!((e.status, e.code.as_str()), (409, "plugin_disabled"));
     }
 
@@ -336,7 +343,7 @@ mod tests {
     fn large_output_on_both_pipes_does_not_deadlock() {
         let script = "i=0; while [ $i -lt 3000 ]; do printf '%0100d\\n' $i; printf '%0100d\\n' $i >&2; i=$((i+1)); done; echo '{\"ok\":1}'";
         let (_dir, bridge) = bridge(script);
-        assert_eq!(bridge.translate(&json!({})).unwrap()["ok"], 1);
+        assert_eq!(bridge.translate(&json!({}), &|| false).unwrap()["ok"], 1);
     }
 
     #[test]
@@ -344,7 +351,7 @@ mod tests {
         let (_dir, mut b) = bridge("trap 'exit 143' TERM; while :; do sleep 0.05; done");
         b.timeout = Duration::from_millis(300);
         let begun = Instant::now();
-        let e = b.translate(&json!({})).unwrap_err();
+        let e = b.translate(&json!({}), &|| false).unwrap_err();
         assert_eq!((e.status, e.code.as_str()), (504, "ocr_timeout"));
         assert!(begun.elapsed() < Duration::from_secs(3));
     }
@@ -353,7 +360,7 @@ mod tests {
     fn grandchild_holding_pipes_does_not_hang() {
         let (_dir, bridge) = bridge("sleep 4 & echo '{\"ok\":1}'");
         let begun = Instant::now();
-        assert_eq!(bridge.translate(&json!({})).unwrap()["ok"], 1);
+        assert_eq!(bridge.translate(&json!({}), &|| false).unwrap()["ok"], 1);
         assert!(begun.elapsed() < Duration::from_secs(3));
     }
 
@@ -383,7 +390,7 @@ mod tests {
             );
             fs::write(dir.path().join(ENTRY), script).unwrap();
             b.timeout = Duration::from_millis(500);
-            assert_eq!(b.translate(&json!({})).unwrap_err().code, "ocr_timeout");
+            assert_eq!(b.translate(&json!({}), &|| false).unwrap_err().code, "ocr_timeout");
             assert!(gone(&pid), "{trap}");
         }
     }
@@ -400,17 +407,17 @@ mod tests {
         );
         fs::write(dir.path().join(ENTRY), script).unwrap();
         thread::scope(|s| {
-            let first = s.spawn(|| bridge.translate(&json!({})));
+            let first = s.spawn(|| bridge.translate(&json!({}), &|| false));
             let end = Instant::now() + Duration::from_secs(5);
             while !started.exists() {
                 assert!(Instant::now() < end);
                 thread::sleep(Duration::from_millis(10));
             }
-            let e = bridge.translate(&json!({})).unwrap_err();
+            let e = bridge.translate(&json!({}), &|| false).unwrap_err();
             assert_eq!((e.status, e.code.as_str()), (409, "ocr_busy"));
             fs::write(&go, "").unwrap();
             assert_eq!(first.join().unwrap().unwrap(), json!({ "source": "ocr" }));
         });
-        assert!(bridge.translate(&json!({})).is_ok());
+        assert!(bridge.translate(&json!({}), &|| false).is_ok());
     }
 }

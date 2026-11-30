@@ -11,6 +11,7 @@ use std::{
     collections::HashMap,
     io::{self, Read, Write},
     net::{Shutdown, TcpListener, TcpStream},
+    os::fd::{AsRawFd, RawFd},
     panic::{catch_unwind, AssertUnwindSafe},
     sync::{
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
@@ -96,6 +97,25 @@ struct Call {
     body: Value,
     /// `?refresh=1`
     refresh: bool,
+    client: Client,
+}
+
+/// İsteği yapan bağlantı; işleyici çalıştığı sürece açıktır.
+#[derive(Debug)]
+struct Client(RawFd);
+
+impl Client {
+    /// İstemci bağlantıyı kapattı mı? Engellemez, veri tüketmez.
+    fn gone(&self) -> bool {
+        let mut byte = 0u8;
+        // SAFETY: tek baytlık geçerli tampon; bağlantı işleyici bitene kadar kapatılmaz.
+        let n = unsafe { libc::recv(self.0, std::ptr::from_mut(&mut byte).cast(), 1, libc::MSG_PEEK | libc::MSG_DONTWAIT) };
+        match n {
+            0 => true,
+            n if n > 0 => false,
+            _ => !matches!(io::Error::last_os_error().kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted),
+        }
+    }
 }
 
 type Handler = Arc<dyn Fn(Call) -> Result<Value> + Send + Sync>;
@@ -228,7 +248,7 @@ fn dispatch(app: &Arc<App>, call: Call) -> Result<Value> {
             }
             app.translator.translate(&selection_request(body, text))?
         }
-        Route::OcrTranslate => app.ocr.translate(&body)?,
+        Route::OcrTranslate => app.ocr.translate(&body, &|| call.client.gone())?,
         Route::Selection => json!({ "text": crate::platform::read_selection()? }),
         Route::Clipboard => {
             let text = body.get("text").and_then(Value::as_str).ok_or_else(|| AppError::bad_request("text alanı gerekli"))?;
@@ -642,7 +662,7 @@ impl Conn {
         };
         let result = result.and_then(|body| {
             let refresh = url.query_pairs().find(|(k, _)| k == "refresh").is_some_and(|(_, v)| v == "1");
-            let call = Call { route, body, refresh };
+            let call = Call { route, body, refresh, client: Client(self.stream.as_raw_fd()) };
             catch_unwind(AssertUnwindSafe(|| (server.handler)(call)))
                 .unwrap_or_else(|_| Err(AppError::new(500, "error", "Beklenmeyen bir iç hata oluştu")))
         });
