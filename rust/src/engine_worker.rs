@@ -204,9 +204,7 @@ fn translate(engine: &Engine, text: &str) -> String {
         // translate_batch, translate'ten farklı olarak cross-attention K/V'yi adım başına yeniden hesaplamaz.
         for (&i, out) in batch.iter().zip(engine.translate_batch(&sources)) {
             let src = &text[units[i].start..units[i].end];
-            let out = if src.contains("<0x") { out } else { join_byte_pieces(&out) };
-            // Model bazı kısa girdilere ("HEAD") boş yanıt verir; metinden parça kaybetmektense kaynağı koru.
-            outputs[i] = if out.trim().is_empty() { src.to_string() } else { out.trim_end().to_string() };
+            outputs[i] = clean_output(src, &out);
         }
         rest = tail;
     }
@@ -317,6 +315,20 @@ fn join_byte_pieces(s: &str) -> String {
     out
 }
 
+/// Model çıktısını temizler: bayt parçalarını birleştirir, kaynak parça tireyle başlamıyorsa
+/// modelin kısa cümlelerin başına eklediği `- ` önekini temizler; boş kalan çıktıda kaynağı korur.
+fn clean_output(src: &str, out: &str) -> String {
+    let out = if src.contains("<0x") { out.to_string() } else { join_byte_pieces(out) };
+    let out = if !src.trim_start().starts_with(['-', '–', '—']) {
+        out.strip_prefix("- ").unwrap_or(&out)
+    } else {
+        &out
+    };
+    let out = out.trim_end();
+    // Model bazı kısa girdilere ("HEAD") boş yanıt verir; metinden parça kaybetmektense kaynağı koru.
+    if out.trim().is_empty() { src.to_string() } else { out.to_string() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -327,6 +339,42 @@ mod tests {
         assert_eq!(join_byte_pieces("<0xF0><0x9F> x"), " x");
         assert_eq!(join_byte_pieces("a <0xZZ> b <0x"), "a <0xZZ> b <0x");
         assert_eq!(join_byte_pieces("düz ğ"), "düz ğ");
+    }
+
+    #[test]
+    fn spurious_leading_dash_is_stripped_unless_source_starts_with_dash() {
+        assert_eq!(clean_output("How are you?", "- Nasılsın?"), "Nasılsın?");
+        assert_eq!(clean_output("How are you?", "- Nasılsın?  "), "Nasılsın?");
+        assert_eq!(clean_output("- How are you?", "- Nasılsın?"), "- Nasılsın?");
+        assert_eq!(clean_output("  - Item one", "- Öğe bir"), "- Öğe bir");
+        assert_eq!(clean_output("— How are you?", "- Nasılsın?"), "- Nasılsın?");
+        assert_eq!(clean_output("How are you?", "- "), "How are you?");
+        assert_eq!(clean_output("HEAD", "   "), "HEAD");
+        assert_eq!(clean_output("a-b", "-a-b"), "-a-b");
+    }
+
+    #[test]
+    fn short_sentence_with_real_model_has_no_spurious_dash() {
+        let Some(home) = std::env::var_os("HOME") else { return };
+        let dir = Path::new(&home).join(".local/share/translate/packs/en-tr");
+        let Ok(meta_text) = std::fs::read_to_string(dir.join("pack.json")) else { return };
+        let Ok(meta) = serde_json::from_str::<Value>(&meta_text) else { return };
+        let Some(files) = meta["files"].as_object() else { return };
+        let Some(model) = files.get("model").and_then(Value::as_str) else { return };
+        let vocabs: Vec<String> = match files.get("vocab").and_then(Value::as_str) {
+            Some(v) => vec![dir.join(v).to_string_lossy().into_owned()],
+            None => ["srcvocab", "trgvocab"]
+                .into_iter()
+                .filter_map(|k| files.get(k).and_then(Value::as_str))
+                .map(|v| dir.join(v).to_string_lossy().into_owned())
+                .collect(),
+        };
+        let engine = load(&dir.join(model), &vocabs).unwrap();
+        let out = translate(&engine, "How are you?");
+        assert!(!out.starts_with("- "), "beklenmeyen tire öneki: {out:?}");
+        assert!(!out.is_empty());
+        let dashed = translate(&engine, "- How are you?");
+        assert!(dashed.starts_with("- "), "kaynak tireliyken tire korunmalı: {dashed:?}");
     }
 
     #[test]
