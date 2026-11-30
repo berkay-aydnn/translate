@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../api/daemon_client.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'api_key_help.dart';
 import 'shortcuts_card.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -19,6 +20,7 @@ class SettingsPage extends StatefulWidget {
     this.onReloadShortcuts,
     this.focusShortcuts = false,
     this.onShortcutsFocused,
+    this.openUrl = openWithXdg,
   });
 
   final DaemonClient api;
@@ -33,6 +35,7 @@ class SettingsPage extends StatefulWidget {
   /// Açılışta Kısayollar kartına kaydır (Eklentiler'deki "Değiştir").
   final bool focusShortcuts;
   final VoidCallback? onShortcutsFocused;
+  final Future<void> Function(String url) openUrl;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -125,6 +128,27 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  void _message(String text) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+
+  Future<void> _openUrl(String url) async {
+    try {
+      await widget.openUrl(url);
+    } catch (_) {
+      if (mounted) _message('Bağlantı açılamadı; kopyalayıp tarayıcıya yapıştırın.');
+    }
+  }
+
+  Future<void> _copy(String text) async {
+    try {
+      await widget.api.copy(text);
+      if (mounted) _message('Kopyalandı');
+    } catch (error) {
+      if (mounted) _message(errorText(error));
+    }
+  }
+
   /// Ayar satırı: solda başlık + açıklama, sağda denetim.
   Widget _row(String title, String? help, Widget control, {double width = 220}) {
     final scheme = Theme.of(context).colorScheme;
@@ -196,7 +220,7 @@ class _SettingsPageState extends State<SettingsPage> {
         google ? 'Google Cloud API anahtarı' : 'DeepL API anahtarı',
         google
             ? 'Cloud Translation API etkin olmalı. Kullanım Google hesabınıza yansır.'
-            : 'Ücretsiz plan: ayda 500.000 karakter.',
+            : 'Kullanım DeepL hesabınıza yansır.',
         TextFormField(
           key: ValueKey(key),
           controller: _controllers[key],
@@ -213,6 +237,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         width: 260,
       ),
+      ApiKeyHelp(key: ValueKey('help-$key'), google: google, onOpen: _openUrl, onCopy: _copy),
       if (missing)
         _notice(onlineOnly
             ? 'Anahtar girilmedi: çevrimiçi motor için anahtar gerekli'
