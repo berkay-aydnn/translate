@@ -11,6 +11,7 @@ use std::{
     collections::HashMap,
     io::{self, Read, Write},
     net::{Shutdown, TcpListener, TcpStream},
+    os::fd::{AsRawFd, RawFd},
     panic::{catch_unwind, AssertUnwindSafe},
     sync::{
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
@@ -96,6 +97,25 @@ struct Call {
     body: Value,
     /// `?refresh=1`
     refresh: bool,
+    client: Client,
+}
+
+/// İsteği yapan bağlantı; işleyici çalıştığı sürece açıktır.
+#[derive(Debug)]
+struct Client(RawFd);
+
+impl Client {
+    /// İstemci bağlantıyı kapattı mı? Engellemez, veri tüketmez.
+    fn gone(&self) -> bool {
+        let mut byte = 0u8;
+        // SAFETY: tek baytlık geçerli tampon; bağlantı işleyici bitene kadar kapatılmaz.
+        let n = unsafe { libc::recv(self.0, std::ptr::from_mut(&mut byte).cast(), 1, libc::MSG_PEEK | libc::MSG_DONTWAIT) };
+        match n {
+            0 => true,
+            n if n > 0 => false,
+            _ => !matches!(io::Error::last_os_error().kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted),
+        }
+    }
 }
 
 type Handler = Arc<dyn Fn(Call) -> Result<Value> + Send + Sync>;
@@ -228,7 +248,7 @@ fn dispatch(app: &Arc<App>, call: Call) -> Result<Value> {
             }
             app.translator.translate(&selection_request(body, text))?
         }
-        Route::OcrTranslate => app.ocr.translate(&body)?,
+        Route::OcrTranslate => app.ocr.translate(&body, &|| call.client.gone())?,
         Route::Selection => json!({ "text": crate::platform::read_selection()? }),
         Route::Clipboard => {
             let text = body.get("text").and_then(Value::as_str).ok_or_else(|| AppError::bad_request("text alanı gerekli"))?;
@@ -252,8 +272,10 @@ fn dispatch(app: &Arc<App>, call: Call) -> Result<Value> {
             json!({ "id": pack.id, "version": pack.version })
         }
         Route::PackRemove(id) => {
+            let removed = app.packs.remove(&id)?;
+            // Sonra: araya giren bir çeviri silinen modeli belleğe geri getiremesin.
             app.engine.forget(&id);
-            app.packs.remove(&id)?
+            removed
         }
         Route::Plugins => plugins_view(app),
         Route::PluginPatch(name) => {
@@ -290,10 +312,15 @@ impl Hub {
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u64, mpsc::SyncSender<Msg>>> {
         self.clients.lock().unwrap_or_else(|e| e.into_inner())
     }
-    fn add(&self, tx: mpsc::SyncSender<Msg>) -> u64 {
+    /// Sınır doluysa `None`.
+    fn add(&self, tx: mpsc::SyncSender<Msg>, max: usize) -> Option<u64> {
+        let mut clients = self.lock();
+        if clients.len() >= max {
+            return None;
+        }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        self.lock().insert(id, tx);
-        id
+        clients.insert(id, tx);
+        Some(id)
     }
     fn remove(&self, id: u64) {
         self.lock().remove(&id);
@@ -320,6 +347,8 @@ struct Limits {
     write: Duration,
     ping: Duration,
     max_connections: usize,
+    /// Uzun ömürlü olay akışları bütün bağlantıları doldurup istekleri kilitlemesin.
+    max_streams: usize,
 }
 
 impl Default for Limits {
@@ -331,6 +360,7 @@ impl Default for Limits {
             write: Duration::from_secs(10),
             ping: Duration::from_secs(25),
             max_connections: 64,
+            max_streams: 32,
         }
     }
 }
@@ -446,13 +476,16 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
+fn busy() -> AppError {
+    AppError::new(503, "busy", "Sunucu meşgul; birazdan yeniden deneyin")
+}
+
 /// Kabul iş parçacığında çalışır; bu yüzden bekleme süreleri çok kısadır.
 fn reject_busy(mut stream: TcpStream) {
     let short = Some(Duration::from_millis(100));
     let _ = stream.set_write_timeout(short);
     let _ = stream.set_read_timeout(short);
-    let err = AppError::new(503, "busy", "Sunucu meşgul; birazdan yeniden deneyin");
-    let _ = stream.write_all(&response_bytes(503, &error_body(&err), false, false));
+    let _ = stream.write_all(&response_bytes(503, &error_body(&busy()), false, false));
     let _ = stream.shutdown(Shutdown::Write);
     // Okunmamış veriyle kapatmak RST üretir ve yanıt kaybolabilir.
     let _ = stream.read(&mut [0; 4096]);
@@ -602,6 +635,11 @@ impl Conn {
             let err = AppError::new(403, "forbidden", "Yalnızca yerel istemciler kabul edilir");
             return self.reply(server, 403, &error_body(&err), keep_unread, head_only);
         }
+        // Tarayıcı `no-cors` GET'e Origin koymaz ama Sec-Fetch-Site koyar; web sayfaları buradan da giremesin.
+        if head.all("sec-fetch-site").any(|v| v != "none" && v != "same-origin") {
+            let err = AppError::new(403, "forbidden", "Yalnızca yerel istemciler kabul edilir");
+            return self.reply(server, 403, &error_body(&err), keep_unread, head_only);
+        }
         let url = Url::parse(&format!("http://{}/", hosts[0]))
             .and_then(|base| base.join(&head.target))
             .map_err(|_| AppError::bad_request("Geçersiz istek adresi"))?;
@@ -642,7 +680,7 @@ impl Conn {
         };
         let result = result.and_then(|body| {
             let refresh = url.query_pairs().find(|(k, _)| k == "refresh").is_some_and(|(_, v)| v == "1");
-            let call = Call { route, body, refresh };
+            let call = Call { route, body, refresh, client: Client(self.stream.as_raw_fd()) };
             catch_unwind(AssertUnwindSafe(|| (server.handler)(call)))
                 .unwrap_or_else(|_| Err(AppError::new(500, "error", "Beklenmeyen bir iç hata oluştu")))
         });
@@ -831,7 +869,11 @@ impl Conn {
         if self.stream.set_read_timeout(None).is_err() {
             return;
         }
-        let id = server.hub.add(tx.clone());
+        let Some(id) = server.hub.add(tx.clone(), server.limits.max_streams) else {
+            let err = busy();
+            let _ = self.reply(server, err.status, &error_body(&err), false, false);
+            return;
+        };
         let spawned = thread::Builder::new().name("sse-read".into()).stack_size(64 * 1024).spawn(move || {
             let mut sink = [0; 512];
             loop {
@@ -891,6 +933,7 @@ mod tests {
             write: Duration::from_secs(2),
             ping: Duration::from_secs(20),
             max_connections: 64,
+            max_streams: 64,
         }
     }
 
@@ -1017,6 +1060,10 @@ mod tests {
         ] {
             let (status, _, body) = once(addr, &format!("GET /v1/health HTTP/1.1\r\n{headers}\r\n"));
             assert_eq!((status, code(&body).as_str()), (403, "forbidden"), "{headers}");
+        }
+        for (site, want) in [("cross-site", 403), ("same-site", 403), ("none", 200), ("same-origin", 200)] {
+            let raw = format!("GET /v1/health HTTP/1.1\r\nHost: {addr}\r\nSec-Fetch-Site: {site}\r\n\r\n");
+            assert_eq!(once(addr, &raw).0, want, "{site}");
         }
         let two = format!("GET /v1/health HTTP/1.1\r\nHost: {addr}\r\nHost: evil\r\n\r\n");
         assert_eq!(once(addr, &two).0, 400);

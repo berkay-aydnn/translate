@@ -209,9 +209,14 @@ impl History {
         st.saver_running = true;
         drop(st);
         let inner = Arc::clone(&self.inner);
-        let _ = thread::Builder::new()
+        let spawned = thread::Builder::new()
             .name("history-save".into())
             .spawn(move || saver_loop(inner));
+        if let Err(err) = spawned {
+            // Sonraki kayıt yeniden dener; yoksa geçmiş kapanışa kadar hiç yazılmazdı.
+            eprintln!("[uyarı] Geçmiş kaydedicisi açılamadı: {err}");
+            self.inner.state.lock().unwrap().saver_running = false;
+        }
     }
 }
 

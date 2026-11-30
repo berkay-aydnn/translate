@@ -1,4 +1,22 @@
 //! Modül sözleşmesi: imzalar sabittir; modül sahibi yalnızca kendi dosyasını doldurur.
+
+// std::println!/eprintln! günlük borusu kapanınca (EPIPE) panikler: kapanış yarıda kalır, kilitler zehirlenir.
+// Bu sürümler yazma hatasını yok sayar ve bütün modüllerde std'dekilerin yerine geçer (testlerde gerekmez).
+#[cfg(not(test))]
+macro_rules! println {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = std::writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
+#[cfg(not(test))]
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = std::writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 pub mod cli;
 pub mod config;
 pub mod daemon;
