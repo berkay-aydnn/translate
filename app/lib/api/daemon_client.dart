@@ -136,6 +136,11 @@ class DaemonConfig {
       engine = json['engine'] as String,
       onlineProvider = json['onlineProvider'] as String,
       deeplApiKey = json['deeplApiKey'] as String? ?? '',
+      googleApiKey = json['googleApiKey'] as String? ?? '',
+      hasDeeplApiKey =
+          json['hasDeeplApiKey'] as bool? ??
+          (json['deeplApiKey'] as String? ?? '').isNotEmpty,
+      hasGoogleApiKey = json['hasGoogleApiKey'] as bool?,
       onlineTimeoutMs = json['onlineTimeoutMs'] as int,
       offlineIdleUnloadSeconds = json['offlineIdleUnloadSeconds'] as int,
       historyLimit = json['historyLimit'] as int;
@@ -144,7 +149,12 @@ class DaemonConfig {
       alternateLanguage,
       engine,
       onlineProvider,
-      deeplApiKey;
+      deeplApiKey,
+      googleApiKey;
+  final bool hasDeeplApiKey;
+
+  /// `null`: eski daemon, Google Cloud anahtarını desteklemiyor.
+  final bool? hasGoogleApiKey;
   final int onlineTimeoutMs, offlineIdleUnloadSeconds, historyLimit;
 
   Json get fields => {
@@ -153,6 +163,7 @@ class DaemonConfig {
     'engine': engine,
     'onlineProvider': onlineProvider,
     'deeplApiKey': deeplApiKey,
+    'googleApiKey': googleApiKey,
     'onlineTimeoutMs': onlineTimeoutMs,
     'offlineIdleUnloadSeconds': offlineIdleUnloadSeconds,
     'historyLimit': historyLimit,
