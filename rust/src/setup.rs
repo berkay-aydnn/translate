@@ -196,7 +196,7 @@ pub(crate) fn run(args: &[&str], ctx: Ctx<'_>, out: &mut dyn Write) -> Result<i3
         return Ok(0);
     }
     let options = parse_options(args)?;
-    let mut setup = Setup { desk: ctx.desk(), ctx, options, out };
+    let mut setup = Setup { desk: ctx.desk(), ctx, options, pending: false, out };
     if setup.options.remove {
         setup.remove_all()?;
     } else {
@@ -324,6 +324,8 @@ struct Setup<'a, 'o> {
     ctx: Ctx<'a>,
     desk: Desk,
     options: Options,
+    /// Servis başlatma işi systemd kuyruğunda kaldı.
+    pending: bool,
     out: &'o mut dyn Write,
 }
 
@@ -496,7 +498,8 @@ impl Setup<'_, '_> {
             self.say("Dry-run: hiçbir şey değiştirilmedi.");
             return Ok(());
         }
-        self.say("Kurulum tamam.");
+        self.say(if self.pending { "Dosyalar kuruldu; yeni sürüm systemd işi bitince başlayacak (translate-cli status ile bakın)." } else { "Kurulum tamam." });
+        self.emit("   Açık Çeviri pencereleri varsa kapatıp yeniden açın.");
         if self.options.keys {
             for id in Id::ALL {
                 let keys = self.desk.keys(id).unwrap_or_default();
@@ -630,7 +633,10 @@ impl Setup<'_, '_> {
             return Ok(());
         }
         let active = |s: &Self| s.ok("systemctl", &["--user", "is-active", "--quiet", UNIT]);
-        for _ in 0..75 {
+        for i in 0..300 {
+            if i == 25 && !active(self) {
+                self.say("Yeni sürümün başlaması bekleniyor (en çok 1 dakika)...");
+            }
             if active(self) && (self.ctx.daemon_running)() {
                 break;
             }
@@ -638,7 +644,8 @@ impl Setup<'_, '_> {
         }
         let jobs = self.call("systemctl", &["--user", "list-jobs", "--no-legend"], QUERY);
         if jobs.is_some_and(|o| o.stdout.contains(UNIT)) {
-            self.warn("systemd kullanıcı iş kuyruğu ilerlemiyor (servis başlatma işi bekliyor).");
+            self.pending = true;
+            self.warn("Yeni sürüm HENÜZ BAŞLAMADI: systemd kullanıcı iş kuyruğu ilerlemiyor (servis başlatma işi bekliyor).");
             self.warn("Çözmek için: systemctl --user daemon-reexec  (çalışan uygulamaları kapatmaz)");
         } else if !active(self) {
             return Err(fail("Daemon başlamadı: journalctl --user -u translate -n 50"));
@@ -692,10 +699,14 @@ impl Setup<'_, '_> {
     }
 
     fn install_shortcuts(&mut self, cli: &Path) -> Result<()> {
-        for id in Id::ALL {
-            self.write(&self.desk.desktop_file(id), &id.desktop_entry(cli)?)?;
-        }
         let kind = self.desk.kind();
+        for id in Id::ALL {
+            let file = self.desk.desktop_file(id);
+            let changed = self.write(&file, id.desktop_entry(cli)?)?;
+            if changed && kind == Kind::Kde && !self.options.dry_run && self.desk.unsupported().is_none() {
+                self.reload_kde_command(id, &file)?;
+            }
+        }
         if let Some(reason) = self.desk.unsupported() {
             self.warn(if kind == Kind::Other { "Masaüstü tanınmadı." } else { &reason });
             for id in Id::ALL {
@@ -715,6 +726,28 @@ impl Setup<'_, '_> {
         }
         if kind == Kind::Kde && self.tool("kwriteconfig6").is_some() {
             self.kwin_rule()?;
+        }
+        Ok(())
+    }
+
+    /// KWin, kayıtlı kısayolun komutunu bellekte tutar; .desktop içeriği değişse de eskisini çalıştırır.
+    /// Dosya kaybolunca kaydı bırakır; kayıt ve tuş sonra yeniden verilir.
+    fn reload_kde_command(&mut self, id: Id, file: &Path) -> Result<()> {
+        let keys = self.desk.keys(id).unwrap_or_default();
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let content = fs::read(file)?;
+        fs::remove_file(file)?;
+        self.call("kbuildsycoca6", &[], CHANGE);
+        thread::sleep(self.ctx.wait_step * 8);
+        let written = self.write(file, &content);
+        self.call("kbuildsycoca6", &[], CHANGE);
+        written?;
+        let result = Shortcut::parse(&keys).and_then(|s| self.desk.assign(id, Some(&s)));
+        if let Err(e) = result {
+            self.warn(&format!("{} kısayolu ({keys}) yenilenemedi: {}", id.label(), e.message));
+            self.warn("Uygulamada Ayarlar → Kısayollar'dan yeniden atayın.");
         }
         Ok(())
     }
@@ -1507,6 +1540,23 @@ G="$group" K="$key" V="$value" D="$delete" awk '
         assert!(w.get(UNIT_REL).contains("/elle/iki"));
     }
 
+    /// Geçişte KWin eski komutu bellekte tutuyordu: dosya kaldırılıp yenilenmeli, kullanıcının tuşu korunmalı.
+    #[test]
+    fn kde_command_is_reloaded_when_it_changes() {
+        let w = World::new("KDE");
+        w.node_install();
+        w.put("state/kga/dev.berkay.translate-popup.desktop", "134217815\n"); // Alt+W
+        w.ok(&["--no-service"]);
+        let log = w.log();
+        let at = |needle: &str| log.find(needle).unwrap_or_else(|| panic!("{needle}\n{log}"));
+        let register = at("doRegister as 4 dev.berkay.translate-popup.desktop");
+        assert!(log[..register].matches("kbuildsycoca6").count() >= 2, "{log}");
+        assert!(w.get(POPUP_REL).contains(&format!("Exec={} popup", w.exe.display())));
+        assert_eq!(w.get("state/kga/dev.berkay.translate-popup.desktop").trim(), "134217815");
+        w.ok(&["--no-service"]);
+        assert!(!w.log().contains("doRegister as 4 dev.berkay.translate-popup.desktop"), "değişmeyen komut yenilenmez");
+    }
+
     #[test]
     fn service_failures() {
         let w = World::new("");
@@ -1516,7 +1566,8 @@ G="$group" K="$key" V="$value" D="$delete" awk '
         w.fake("systemctl", "case \"$*\" in *is-active*) exit 1;; esac");
         assert!(w.run(&[]).0.unwrap_err().message.starts_with("Daemon başlamadı"));
         w.fake("systemctl", "case \"$*\" in *list-jobs*) echo '1 translate.service start waiting';; *is-active*) exit 1;; esac");
-        assert!(w.ok(&[]).contains("daemon-reexec"));
+        let out = w.ok(&[]);
+        assert!(out.contains("daemon-reexec") && out.contains("HENÜZ BAŞLAMADI") && !out.contains("Kurulum tamam"), "{out}");
         fs::remove_file(w.at("bin/systemctl")).unwrap();
         assert!(w.run(&[]).0.unwrap_err().message.contains("--no-service"));
         assert!(w.ok(&["--no-service"]).contains("Kurulum tamam"));

@@ -529,6 +529,10 @@ impl Cli<'_> {
                 Ok(0)
             }
             Err(e) => {
+                // Kısayola art arda basılırsa ilk seçim sürer; fazladan basışlar sessizce yok sayılır.
+                if e.code == "ocr_busy" {
+                    return Ok(0);
+                }
                 if e.code != "ocr_cancelled" {
                     (self.notify)("Ekrandan çeviri yapılamadı", &e.message);
                 }
@@ -967,6 +971,8 @@ mod tests {
             call(|_| (400, r#"{"error":{"message":"İptal","code":"ocr_cancelled"}}"#.into()), &["ocr"]);
         assert_eq!((code, err.as_str()), (1, "Hata: İptal\n"));
         assert!(notes().is_empty());
+        let (code, _, err, _) = call(|_| (409, r#"{"error":{"message":"sürüyor","code":"ocr_busy"}}"#.into()), &["ocr"]);
+        assert_eq!((code, err.as_str(), notes().len()), (0, "", 0));
         call(|_| (500, r#"{"error":{"message":"Bozuk"}}"#.into()), &["ocr"]);
         assert_eq!(notes(), [("Ekrandan çeviri yapılamadı".to_string(), "Bozuk".to_string())]);
         // Eklenti kapalıyken kısayola basılırsa kullanıcı nedenini bildirimde görür.
