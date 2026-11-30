@@ -1,5 +1,12 @@
 //! Giden HTTP. Google, ALPN göndermeyen istemcilere 429 döndürdüğü için ALPN zorunlu.
-use std::{io::Read, sync::{Arc, OnceLock}, time::Duration};
+use std::{
+    cell::Cell,
+    io::{self, Read},
+    net::{SocketAddr, ToSocketAddrs},
+    sync::{mpsc, Arc, OnceLock},
+    thread,
+    time::{Duration, Instant},
+};
 
 pub struct Response {
     pub status: u16,
@@ -21,6 +28,34 @@ pub trait HttpClient: Send + Sync {
 
 pub struct RealHttp;
 
+thread_local! {
+    /// Bu iş parçacığında süren isteğin bitiş anı. ureq ad çözümlemeyi isteği yapan iş parçacığında çağırır.
+    static DEADLINE: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// ureq'in süre sınırı DNS'i kapsamaz (getaddrinfo, yanıtsız DNS'te 10 sn'den uzun bloklar).
+fn resolve_within(
+    limit: Duration,
+    netloc: &str,
+    lookup: impl FnOnce(&str) -> io::Result<Vec<SocketAddr>> + Send + 'static,
+) -> io::Result<Vec<SocketAddr>> {
+    let (tx, rx) = mpsc::channel();
+    let name = netloc.to_string();
+    // Süre dolarsa iş parçacığı geride kalır; getaddrinfo kendi süresi dolunca biter.
+    thread::Builder::new().name("dns".into()).stack_size(512 * 1024).spawn(move || {
+        let _ = tx.send(lookup(&name));
+    })?;
+    rx.recv_timeout(limit).unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
+}
+
+fn resolve(netloc: &str) -> io::Result<Vec<SocketAddr>> {
+    let lookup = |n: &str| n.to_socket_addrs().map(Iterator::collect);
+    match DEADLINE.get() {
+        Some(end) => resolve_within(end.saturating_duration_since(Instant::now()), netloc, lookup),
+        None => lookup(netloc),
+    }
+}
+
 fn agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
@@ -31,12 +66,13 @@ fn agent() -> &'static ureq::Agent {
             .with_root_certificates(roots)
             .with_no_client_auth();
         tls.alpn_protocols = vec![b"http/1.1".to_vec()];
-        ureq::AgentBuilder::new().tls_config(Arc::new(tls)).user_agent("translate-daemon").max_idle_connections(4).build()
+        ureq::AgentBuilder::new().tls_config(Arc::new(tls)).user_agent("translate-daemon").max_idle_connections(4).resolver(resolve).build()
     })
 }
 
 impl HttpClient for RealHttp {
     fn request(&self, method: &str, url: &str, headers: &[(&str, &str)], body: Option<&[u8]>, timeout: Duration) -> Result<Response, String> {
+        DEADLINE.set(Instant::now().checked_add(timeout));
         let mut req = agent().request(method, url).timeout(timeout);
         for (k, v) in headers {
             req = req.set(k, v);
@@ -125,5 +161,18 @@ mod tests {
         assert!(!err.contains("bozuk") && !err.contains("gizli-yol") && !err.contains("q=1"), "{err}");
         assert!(err.contains("invalid_url"), "{err}");
     }
-}
 
+    #[test]
+    fn slow_dns_is_bounded_by_the_request_timeout() {
+        let begun = Instant::now();
+        let slow = |_: &str| {
+            thread::sleep(Duration::from_secs(5));
+            Ok(Vec::new())
+        };
+        let e = resolve_within(Duration::from_millis(100), "ornek.invalid:443", slow).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::TimedOut);
+        assert!(begun.elapsed() < Duration::from_secs(2));
+        let ok = resolve_within(Duration::from_secs(5), "127.0.0.1:80", |n| n.to_socket_addrs().map(Iterator::collect));
+        assert_eq!(ok.unwrap(), ["127.0.0.1:80".parse().unwrap()]);
+    }
+}
