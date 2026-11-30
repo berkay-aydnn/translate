@@ -53,7 +53,8 @@ pub fn run() -> Result<()> {
     let cfg = config.get();
     let http: Arc<dyn HttpClient> = Arc::new(RealHttp);
     let packs = PackManager::load(paths.packs_file.clone(), paths.packs_dir.clone(), bus.clone(), http.clone())?;
-    let engine = Engine::new(std::env::current_exe()?, cfg.offline_idle_unload_seconds);
+    // /proc/self/exe: binary paket güncellemesiyle değişse de çalışan sürüm açılabilir.
+    let engine = Engine::new(std::path::PathBuf::from("/proc/self/exe"), cfg.offline_idle_unload_seconds);
     let history = History::load(paths.history_file.clone(), cfg.history_limit)?;
     let plugins = PluginManager::load(paths.plugins_file.clone(), bus.clone())?;
     let offline: Arc<dyn OfflineEngine> = engine.clone();

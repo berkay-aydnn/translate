@@ -40,7 +40,7 @@ const API_VERSION: u32 = 1;
 const MAX_BODY: usize = 1024 * 1024;
 const MAX_HEAD: usize = 16 * 1024;
 const MAX_HEADERS: usize = 100;
-const CONN_STACK: usize = 256 * 1024;
+const CONN_STACK: usize = 1024 * 1024;
 
 /// Kapanış başladığında yeni bağlantılar kabul edilmez (JS: `server.close()`).
 static CLOSING: AtomicBool = AtomicBool::new(false);
