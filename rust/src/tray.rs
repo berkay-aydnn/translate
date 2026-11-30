@@ -1,7 +1,8 @@
 //! Karşılığı: plugins/tray. Ayrı süreç: `translate-cli tray --port=N`
 //!
 //! KDE StatusNotifierItem + com.canonical.dbusmenu (ksni). Kayıt ve StatusNotifierWatcher yeniden
-//! başladığında (ör. plasmashell) yeniden kayıt ksni'ye aittir.
+//! başladığında (ör. plasmashell) yeniden kayıt ksni'ye aittir. ksni başarısız kaydı yinelemez ve ad
+//! izlemeye ilk kayıttan sonra başlar (arada açılan plasmashell kaçar); onu `keep_registered` telafi eder.
 //!
 //! D-Bus geri çağrıları ksni'nin durum kilidi altında çalışır; bu yüzden ağ isteği yapmaz, yalnız
 //! alt süreç açar ya da isteği ağ iş parçacığına bırakır.
@@ -18,7 +19,7 @@ use std::{
     os::unix::process::CommandExt,
     path::PathBuf,
     process::{Command, Stdio},
-    sync::mpsc,
+    sync::{mpsc, Arc, Mutex, MutexGuard},
     thread,
     time::{Duration, Instant},
 };
@@ -30,6 +31,8 @@ const MAX_RESPONSE: u64 = 1024 * 1024;
 /// Daha uzun SSE satırları kırpılır; `config` olayı bunun çok altındadır.
 const MAX_SSE: usize = 64 * 1024;
 const STACK: usize = 128 * 1024;
+/// zbus bağlantı kurulumu derin yığın kullanır (hata ayıklama derlemesinde 128 KB taşıyor).
+const KEEPER_STACK: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Engine {
@@ -80,11 +83,20 @@ enum Request {
     Disable,
 }
 
+/// ksni'nin bildirdiği kayıt durumu.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Registration {
+    Failed,
+    /// Watcher geldi (ksni şimdi kaydediyor) ya da gitti (ksni geri gelmesini izliyor).
+    Watched,
+}
+
 struct TranslateTray {
     engine: Engine,
     exe: PathBuf,
     port: u16,
     requests: mpsc::Sender<Request>,
+    registration: mpsc::Sender<Registration>,
 }
 
 impl TranslateTray {
@@ -171,10 +183,20 @@ impl ksni::Tray for TranslateTray {
         ]
     }
 
+    fn watcher_online(&self) {
+        let _ = self.registration.send(Registration::Watched);
+    }
+
     fn watcher_offline(&self, reason: OfflineReason) -> bool {
         match reason {
-            OfflineReason::Error(e) => eprintln!("[tepsi] StatusNotifierWatcher kaydı başarısız: {e}"),
-            _ => eprintln!("[tepsi] StatusNotifierWatcher kapandı; geri gelince yeniden kaydolunacak"),
+            OfflineReason::Error(e) => {
+                eprintln!("[tepsi] StatusNotifierWatcher kaydı başarısız: {e}");
+                let _ = self.registration.send(Registration::Failed);
+            }
+            _ => {
+                eprintln!("[tepsi] StatusNotifierWatcher kapandı; geri gelince yeniden kaydolunacak");
+                let _ = self.registration.send(Registration::Watched);
+            }
         }
         true // süreç açık kalır
     }
@@ -407,6 +429,112 @@ fn perform(port: u16, request: Request) -> Result<Option<Engine>, String> {
     }
 }
 
+/// Başarısız kayıt bu aralıklarla yinelenir; sonrası ksni'nin ad izlemesine kalır (boşta yoklama olmasın).
+const RETRY: [Duration; 6] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(8),
+    Duration::from_secs(16),
+    Duration::from_secs(32),
+];
+
+/// `connect` servisi (yeniden) kurar; `false`: hiç kurulamadı. Kayıt sorunsuzken uyur.
+/// Denemeler bitip servis kurulamadıysa döner.
+fn keep_registered(delays: &[Duration], state: &mpsc::Receiver<Registration>, mut connect: impl FnMut() -> bool) {
+    let mut attempt = 0;
+    let mut running = connect();
+    let mut pending = !running;
+    loop {
+        // connect() sırasında bildirilenler de kuyruktadır.
+        while let Ok(s) = state.try_recv() {
+            pending = s == Registration::Failed || !running;
+            if s == Registration::Watched {
+                attempt = 0;
+            }
+        }
+        if !pending {
+            attempt = 0;
+        }
+        let event = match delays.get(attempt) {
+            Some(&delay) if pending => state.recv_timeout(delay),
+            _ if !running => return,
+            _ => state.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+        };
+        match event {
+            Ok(s) => {
+                pending = s == Registration::Failed || !running;
+                if s == Registration::Watched {
+                    attempt = 0;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                attempt += 1;
+                running = connect();
+                pending = !running;
+            }
+        }
+    }
+}
+
+/// Yeniden kurulabilen tepsi servisi. Kilit ksni çağrıları sırasında tutulmaz.
+struct Service {
+    port: u16,
+    state: Mutex<(Engine, Option<ksni::blocking::Handle<TranslateTray>>)>,
+}
+
+impl Service {
+    fn lock(&self) -> MutexGuard<'_, (Engine, Option<ksni::blocking::Handle<TranslateTray>>)> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn set_engine(&self, engine: Engine) {
+        let handle = {
+            let mut state = self.lock();
+            state.0 = engine;
+            state.1.clone()
+        };
+        if let Some(h) = handle {
+            h.update(|t| t.engine = engine);
+        }
+    }
+
+    fn connect(&self, requests: &mpsc::Sender<Request>, registration: &mpsc::Sender<Registration>) -> bool {
+        let (engine, old) = {
+            let mut state = self.lock();
+            (state.0, state.1.take())
+        };
+        if let Some(old) = old {
+            old.shutdown().wait();
+        }
+        let tray = TranslateTray {
+            engine,
+            exe: "/proc/self/exe".into(),
+            port: self.port,
+            requests: requests.clone(),
+            registration: registration.clone(),
+        };
+        // Watcher henüz yoksa hata değil: ortaya çıkınca ksni kaydeder.
+        match tray.assume_sni_available(true).spawn() {
+            Ok(handle) => {
+                let now = {
+                    let mut state = self.lock();
+                    state.1 = Some(handle.clone());
+                    state.0
+                };
+                // Kurulurken değişmiş olabilir.
+                handle.update(|t| t.engine = now);
+                true
+            }
+            Err(e) => {
+                eprintln!("[tepsi] Başlatma hatası: {e}");
+                false
+            }
+        }
+    }
+}
+
 pub fn run(args: &[String]) -> i32 {
     let port = parse_port(args, std::env::var("TRANSLATE_APP_PORT").ok().as_deref());
     // /proc/self/exe ile başlatılınca süreç adı "exe" olur.
@@ -414,26 +542,21 @@ pub fn run(args: &[String]) -> i32 {
     unsafe { libc::prctl(libc::PR_SET_NAME, c"translate-cli".as_ptr()) };
 
     let (requests, queue) = mpsc::channel();
-    let tray = TranslateTray {
-        engine: fetch_engine(port).unwrap_or(Engine::Auto),
-        exe: "/proc/self/exe".into(),
-        port,
-        requests,
-    };
-    // Watcher henüz yoksa hata değil: ortaya çıkınca ksni kaydeder.
-    let handle = match tray.assume_sni_available(true).spawn() {
-        Ok(handle) => handle,
-        Err(e) => {
-            eprintln!("[tepsi] Başlatma hatası: {e}");
-            return 1;
-        }
-    };
+    let (registration, changes) = mpsc::channel();
+    let engine = fetch_engine(port).unwrap_or(Engine::Auto);
+    let service = Arc::new(Service { port, state: Mutex::new((engine, None)) });
 
-    let network = handle.clone();
+    let tray = service.clone();
+    let keeper = thread::Builder::new().name("tepsi-kayıt".into()).stack_size(KEEPER_STACK).spawn(move || {
+        keep_registered(&RETRY, &changes, || tray.connect(&requests, &registration));
+        // Servis hiç kurulamadı; daemon yeniden başlatıp başlatmayacağına karar verir.
+        std::process::exit(1);
+    });
+    let network = service.clone();
     let worker = thread::Builder::new().name("tepsi-istek".into()).stack_size(STACK).spawn(move || {
         for request in queue {
             match perform(port, request) {
-                Ok(Some(engine)) => drop(network.update(|t| t.engine = engine)),
+                Ok(Some(engine)) => network.set_engine(engine),
                 Ok(None) => {}
                 Err(e) => eprintln!("[tepsi] Menü eylemi başarısız: {e}"),
             }
@@ -445,14 +568,14 @@ pub fn run(args: &[String]) -> i32 {
                 Signal::Connected => fetch_engine(port),
                 Signal::Engine(engine) => Some(engine),
             };
-            match engine {
-                Some(engine) => handle.update(|t| t.engine = engine).is_some(),
-                None => !handle.is_closed(),
+            if let Some(engine) = engine {
+                service.set_engine(engine);
             }
+            true
         };
         watch(port, TIMING, on, thread::sleep);
     });
-    if let Err(e) = worker.and(events) {
+    if let Err(e) = keeper.and(worker).and(events) {
         eprintln!("[tepsi] Başlatma hatası: {e}");
         return 1;
     }
@@ -470,7 +593,7 @@ mod tests {
 
     fn tray(exe: &Path) -> (TranslateTray, mpsc::Receiver<Request>) {
         let (requests, queue) = mpsc::channel();
-        (TranslateTray { engine: Engine::Auto, exe: exe.into(), port: 4242, requests }, queue)
+        (TranslateTray { engine: Engine::Auto, exe: exe.into(), port: 4242, requests, registration: mpsc::channel().0 }, queue)
     }
 
     fn standard(menu: &[MenuItem<TranslateTray>], i: usize) -> &StandardItem<TranslateTray> {
@@ -693,5 +816,44 @@ mod tests {
         }));
         assert!(stopped.is_err());
         assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30]);
+    }
+
+    #[test]
+    fn failed_registration_is_retried_until_it_succeeds() {
+        use Registration::{Failed, Watched};
+        let ms = Duration::from_millis;
+        // (connect dönüşü, o sırada bildirilen durum) sırası → toplam connect sayısı
+        let run = |steps: &[(bool, Option<Registration>)], delays: &[Duration], later: &[Registration]| {
+            let (tx, rx) = mpsc::channel();
+            let mut calls = 0;
+            let mut own = Some(tx.clone());
+            let later = later.to_vec();
+            thread::spawn(move || {
+                for s in later {
+                    thread::sleep(ms(100));
+                    let _ = tx.send(s);
+                }
+                thread::sleep(ms(150));
+            });
+            keep_registered(delays, &rx, || {
+                let (ok, s) = steps.get(calls).copied().unwrap_or((true, None));
+                calls += 1;
+                if let (Some(tx), Some(s)) = (&own, s) {
+                    let _ = tx.send(s);
+                }
+                if calls >= steps.len() {
+                    own = None;
+                }
+                ok
+            });
+            calls
+        };
+        let delays = [ms(10), ms(10), ms(10)];
+        assert_eq!(run(&[(true, None)], &delays, &[]), 1, "sorunsuz kayıtta yineleme yok");
+        assert_eq!(run(&[(true, Some(Failed)), (true, Some(Failed)), (true, None)], &delays, &[]), 3);
+        assert_eq!(run(&[(false, None), (true, None)], &delays, &[]), 2);
+        assert_eq!(run(&[(false, None); 9], &delays, &[]), 4, "sınırlı deneme");
+        assert_eq!(run(&[(true, Some(Failed))], &[ms(400)], &[Watched]), 1, "ksni kendisi kaydettiyse yineleme yok");
+        assert_eq!(run(&[(true, None), (true, None)], &delays, &[Watched, Failed]), 2, "sonradan başarısız kayıt");
     }
 }
