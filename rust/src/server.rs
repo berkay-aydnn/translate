@@ -633,6 +633,11 @@ impl Conn {
             let err = AppError::new(403, "forbidden", "Yalnızca yerel istemciler kabul edilir");
             return self.reply(server, 403, &error_body(&err), keep_unread, head_only);
         }
+        // Tarayıcı `no-cors` GET'e Origin koymaz ama Sec-Fetch-Site koyar; web sayfaları buradan da giremesin.
+        if head.all("sec-fetch-site").any(|v| v != "none" && v != "same-origin") {
+            let err = AppError::new(403, "forbidden", "Yalnızca yerel istemciler kabul edilir");
+            return self.reply(server, 403, &error_body(&err), keep_unread, head_only);
+        }
         let url = Url::parse(&format!("http://{}/", hosts[0]))
             .and_then(|base| base.join(&head.target))
             .map_err(|_| AppError::bad_request("Geçersiz istek adresi"))?;
@@ -1053,6 +1058,10 @@ mod tests {
         ] {
             let (status, _, body) = once(addr, &format!("GET /v1/health HTTP/1.1\r\n{headers}\r\n"));
             assert_eq!((status, code(&body).as_str()), (403, "forbidden"), "{headers}");
+        }
+        for (site, want) in [("cross-site", 403), ("same-site", 403), ("none", 200), ("same-origin", 200)] {
+            let raw = format!("GET /v1/health HTTP/1.1\r\nHost: {addr}\r\nSec-Fetch-Site: {site}\r\n\r\n");
+            assert_eq!(once(addr, &raw).0, want, "{site}");
         }
         let two = format!("GET /v1/health HTTP/1.1\r\nHost: {addr}\r\nHost: evil\r\n\r\n");
         assert_eq!(once(addr, &two).0, 400);
