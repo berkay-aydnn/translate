@@ -272,8 +272,10 @@ fn dispatch(app: &Arc<App>, call: Call) -> Result<Value> {
             json!({ "id": pack.id, "version": pack.version })
         }
         Route::PackRemove(id) => {
+            let removed = app.packs.remove(&id)?;
+            // Sonra: araya giren bir çeviri silinen modeli belleğe geri getiremesin.
             app.engine.forget(&id);
-            app.packs.remove(&id)?
+            removed
         }
         Route::Plugins => plugins_view(app),
         Route::PluginPatch(name) => {
