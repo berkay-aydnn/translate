@@ -46,7 +46,7 @@ class _TranslationPopupState extends State<TranslationPopup> {
     super.initState();
     _windowEvents = WindowManager.instance.addListener((event) {
       if (event is WindowFocusedEvent) _focused = true;
-      if (event is WindowBlurredEvent && _focused && !_ocrActive) exit(0);
+      if (event is WindowBlurredEvent && _focused && !_ocrActive && !_opening) exit(0);
     });
     _focused = WindowManager.instance.getCurrent()?.isFocused ?? false;
     _retry = widget.api.translateSelection;
@@ -138,10 +138,16 @@ class _TranslationPopupState extends State<TranslationPopup> {
     }
   }
 
+  /// Ana pencere başlatılırken gelen odak kaybı popup'ı erken kapatmasın.
+  bool _opening = false;
+
   Future<void> _openMain(String tab) async {
+    if (_opening) return;
+    _opening = true;
     try {
       await _openMainWindow(widget.api.port, tab);
     } on ProcessException {
+      _opening = false;
       if (mounted) {
         setState(() => _error = const DaemonException('open_failed', 'Ana pencere açılamadı.'));
       }
