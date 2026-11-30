@@ -4,13 +4,14 @@
 //! Kapalı eklentinin süreci yoktur → hiç bellek/CPU kullanmaz.
 //!
 //! Eklenti süreci `--port=<daemon portu>` argümanıyla başlatılır, daemon'un HTTP API'sini kullanır ve
-//! daemon kapanınca (stdin kapanır) kendisi de çıkar. Eklentiler şimdilik Node ile çalışır.
+//! daemon kapanınca (stdin kapanır) kendisi de çıkar. Tepsi, daemon'un kendi binary'siyle çalışır.
+//! Buradaki Node ve eklenti kökü yardımcılarını yalnız OCR köprüsü (ocr.rs) kullanır.
 use crate::{paths::Paths, plugins::PluginManager};
 use serde_json::{json, Map, Value};
 use std::{
     collections::{HashMap, HashSet},
     ffi::OsString,
-    os::unix::process::ExitStatusExt,
+    os::unix::process::{CommandExt, ExitStatusExt},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, ExitStatus, Stdio},
     sync::{Arc, Condvar, Mutex, MutexGuard},
@@ -20,13 +21,14 @@ use std::{
 
 struct Spec {
     name: &'static str,
-    /// Eklenti köküne göre giriş dosyası.
-    entry: &'static str,
-    node_args: &'static [&'static str],
+    /// `translate-cli` alt komutu.
+    command: &'static str,
 }
 
-// --jitless: boşta bekleyen tepsi sürecinin JIT'e ihtiyacı yok; RSS ~85 → ~62 MB.
-const PROCESS_PLUGINS: &[Spec] = &[Spec { name: "tray", entry: "tray/index.js", node_args: &["--jitless"] }];
+const PROCESS_PLUGINS: &[Spec] = &[Spec { name: "tray", command: "tray" }];
+
+/// Çalışan binary; diskteki dosya güncellense ya da silinse de aynı sürümü başlatır.
+const SELF_EXE: &str = "/proc/self/exe";
 
 const MAX_RESTARTS: u32 = 3;
 
@@ -90,8 +92,7 @@ struct State {
 struct Setup {
     port: u16,
     enabled: Enabled,
-    roots: Vec<PathBuf>,
-    node: OsString,
+    exe: PathBuf,
     restart_delay: Duration,
     /// stop_all: SIGTERM sonrası SIGKILL'e kadar tanınan süre.
     stop_grace: Duration,
@@ -108,8 +109,7 @@ impl PluginHost {
         Self::with(Setup {
             port,
             enabled: Box::new(move |name| plugins.is_enabled(name)),
-            roots: plugin_roots(),
-            node: node_command(),
+            exe: SELF_EXE.into(),
             restart_delay: Duration::from_secs(1),
             stop_grace: Duration::from_millis(1500),
         })
@@ -175,16 +175,9 @@ impl PluginHost {
 
     fn start(self: &Arc<Self>, state: &mut State, spec: &'static Spec, restarts: u32) {
         let name = spec.name;
-        let entry = match find_entry(&self.setup.roots, spec.entry) {
-            Ok(p) => p,
-            Err(missing) => {
-                eprintln!("[eklenti] {name} açık ama {} bulunamadı", missing.display());
-                return;
-            }
-        };
-        let spawned = Command::new(&self.setup.node)
-            .args(spec.node_args)
-            .arg(entry)
+        let spawned = Command::new(&self.setup.exe)
+            .arg0("translate-cli")
+            .arg(spec.command)
             .arg(format!("--port={}", self.setup.port))
             .stdin(Stdio::piped())
             .spawn();
@@ -298,7 +291,7 @@ mod tests {
         time::Instant,
     };
 
-    /// "node" yerine /bin/sh: `sh --jitless` geçersiz olacağından sahte yorumlayıcı betiği kullanılır.
+    /// Kendi binary'miz yerine argümanlarını günlüğe yazan sahte betik.
     struct Fixture {
         dir: tempfile::TempDir,
         enabled: Arc<AtomicBool>,
@@ -309,19 +302,16 @@ mod tests {
         fn new(script: &str) -> Self {
             use std::os::unix::fs::PermissionsExt;
             let dir = tempfile::tempdir().unwrap();
-            fs::create_dir_all(dir.path().join("tray")).unwrap();
-            fs::write(dir.path().join("tray/index.js"), "").unwrap();
-            let node = dir.path().join("node");
+            let exe = dir.path().join("cli");
             let log = dir.path().join("log");
-            fs::write(&node, format!("#!/bin/sh\necho \"$$ $*\" >> '{}'\n{script}\n", log.display())).unwrap();
-            fs::set_permissions(&node, fs::Permissions::from_mode(0o755)).unwrap();
+            fs::write(&exe, format!("#!/bin/sh\necho \"$$ $*\" >> '{}'\n{script}\n", log.display())).unwrap();
+            fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
             let enabled = Arc::new(AtomicBool::new(true));
             let flag = enabled.clone();
             let host = PluginHost::with(Setup {
                 port: 4242,
                 enabled: Box::new(move |_| flag.load(Ordering::SeqCst)),
-                roots: vec![dir.path().into()],
-                node: node.into(),
+                exe,
                 restart_delay: Duration::from_millis(20),
                 stop_grace: Duration::from_millis(300),
             });
@@ -370,8 +360,7 @@ mod tests {
         let pid = f.pid().unwrap();
         assert_eq!(f.host.status()["tray"]["running"], true);
         eventually("günlük", || !f.log().is_empty());
-        let entry = f.dir.path().join("tray/index.js");
-        assert_eq!(f.log()[0], format!("{pid} --jitless {} --port=4242", entry.display()));
+        assert_eq!(f.log()[0], format!("{pid} tray --port=4242"));
         f.host.sync();
         assert_eq!(f.pid(), Some(pid), "ikinci sync yeni süreç açmaz");
         f.enabled.store(false, Ordering::SeqCst);
@@ -417,20 +406,14 @@ mod tests {
     }
 
     #[test]
-    fn missing_entry_or_node_is_not_fatal() {
-        let f = Fixture::new("exit 0");
-        fs::remove_file(f.dir.path().join("tray/index.js")).unwrap();
-        f.host.sync();
-        assert_eq!(f.pid(), None);
+    fn missing_binary_is_not_fatal() {
         let host = PluginHost::with(Setup {
             port: 1,
             enabled: Box::new(|_| true),
-            roots: vec![f.dir.path().into()],
-            node: "/yok/node".into(),
+            exe: "/yok/translate-cli".into(),
             restart_delay: Duration::ZERO,
             stop_grace: Duration::ZERO,
         });
-        fs::write(f.dir.path().join("tray/index.js"), "").unwrap();
         host.sync();
         assert_eq!(host.status()["tray"]["running"], false);
         host.stop_all();
