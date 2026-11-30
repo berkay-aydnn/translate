@@ -1,0 +1,36 @@
+[package]
+name = "translate"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+description = "Arka planda çalışan çeviri daemon'u ve CLI"
+
+[lib]
+name = "translate"
+
+[[bin]]
+name = "translate-cli"
+path = "src/main.rs"
+
+[dependencies]
+fxtranslate = { version = "=0.5.0", features = ["icu-segmenter"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+ureq = { version = "2", default-features = false, features = ["tls"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
+httparse = "1"
+url = "2"
+sha2 = "0.10"
+flate2 = "1"
+regex = "1"
+libc = "0.2"
+inotify = { version = "0.11", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1
