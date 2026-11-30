@@ -5,6 +5,7 @@ use crate::{
     packs,
     paths::Paths,
     platform::{self, js_trim},
+    setup,
 };
 use serde_json::{json, Map, Value};
 use std::{
@@ -37,6 +38,8 @@ Kullanım:
   translate-cli config                   Ayarları gösterir
   translate-cli config set <anahtar> <değer>
   translate-cli history [n]              Son çeviriler
+  translate-cli setup [seçenekler]       Kullanıcı kurulumu: servis, kısayol, KWin kuralı
+      --shortcut Alt+Q  --no-service  --no-shortcut  --dry-run  --remove
 ";
 
 const API_TIMEOUT: Duration = Duration::from_secs(30);
@@ -424,6 +427,7 @@ impl Cli<'_> {
             "packs" => self.packs(rest),
             "config" => self.config(rest),
             "history" => self.history(rest),
+            "setup" => self.setup(rest),
             "-h" | "--help" | "help" => {
                 self.print(HELP);
                 Ok(0)
@@ -656,6 +660,24 @@ impl Cli<'_> {
         };
         self.json(result);
         Ok(0)
+    }
+
+    fn setup(&mut self, args: &[String]) -> Result<i32> {
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let port = self.port;
+        let request = move |method: &str, route: &str| {
+            http(port?, method, route, None, HEALTH_TIMEOUT).ok()
+        };
+        let running = || {
+            request("GET", "/v1/health").is_some_and(|(_, body)| find(&body, b"translate-daemon").is_some())
+        };
+        let stop = || {
+            if running() {
+                request("POST", "/v1/shutdown");
+            }
+        };
+        let ctx = setup::Ctx::from_process(self.paths.clone(), &running, &stop)?;
+        setup::run(&args, ctx, self.out)
     }
 
     fn history(&mut self, args: &[String]) -> Result<i32> {
