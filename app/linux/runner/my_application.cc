@@ -16,10 +16,30 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+// Pencere simgesi: temada uygulama simgesi yoksa (paket kurulmadan, doğrudan
+// derleme klasöründen çalıştırma) bundle içindeki PNG kullanılır.
+// Wayland'de simge yine app_id ile eşleşen .desktop dosyasından gelir.
+static void set_window_icon() {
+  if (gtk_icon_theme_has_icon(gtk_icon_theme_get_default(), APPLICATION_ID)) {
+    gtk_window_set_default_icon_name(APPLICATION_ID);
+    return;
+  }
+  g_autofree gchar* executable = g_file_read_link("/proc/self/exe", nullptr);
+  if (executable == nullptr) return;
+  g_autofree gchar* directory = g_path_get_dirname(executable);
+  g_autofree gchar* icon = g_build_filename(
+      directory, "data", APPLICATION_ID ".png", nullptr);
+  g_autoptr(GError) error = nullptr;
+  if (!gtk_window_set_default_icon_from_file(icon, &error)) {
+    g_warning("Pencere simgesi yüklenemedi: %s", error->message);
+  }
+}
+
 // Uygulama penceresini oluştur.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
 
+  set_window_icon();
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
   bool popup = g_strv_contains(
@@ -91,6 +111,8 @@ static void my_application_init(MyApplication* self) {}
 MyApplication* my_application_new() {
   // Masaüstü ortamının pencereyi uygulama kimliğiyle tanımasını sağla.
   g_set_prgname(APPLICATION_ID);
+  // Görev yöneticisi ve pencere listelerinde görünen ad.
+  g_set_application_name("Çeviri");
 
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
