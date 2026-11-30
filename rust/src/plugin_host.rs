@@ -14,7 +14,7 @@ use std::{
     process::{Child, ChildStdin, Command, ExitStatus, Stdio},
     sync::{Arc, Condvar, Mutex, MutexGuard},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 struct Spec {
@@ -54,6 +54,8 @@ struct Setup {
     enabled: Enabled,
     exe: PathBuf,
     restart_delay: Duration,
+    /// Bu kadar çalışmış süreç sağlamdır: çökerse deneme sayacı sıfırdan başlar.
+    stable: Duration,
     /// stop_all: SIGTERM sonrası SIGKILL'e kadar tanınan süre.
     stop_grace: Duration,
 }
@@ -71,6 +73,7 @@ impl PluginHost {
             enabled: Box::new(move |name| plugins.is_enabled(name)),
             exe: SELF_EXE.into(),
             restart_delay: Duration::from_secs(1),
+            stable: Duration::from_secs(60),
             stop_grace: Duration::from_millis(1500),
         })
     }
@@ -175,6 +178,7 @@ impl PluginHost {
     fn monitor(self: &Arc<Self>, child: &Mutex<Child>, spec: &'static Spec, generation: u64, restarts: u32) {
         let mut child = child.lock().unwrap_or_else(|e| e.into_inner());
         let pid = child.id();
+        let begun = Instant::now();
         // Önce toplamadan bekle: pid kilit altında toplanana kadar bizimdir, sinyal başka sürece gidemez.
         wait_exit(pid);
         let mut state = self.lock();
@@ -190,6 +194,7 @@ impl PluginHost {
         if state.stopped || !(self.setup.enabled)(name) {
             return;
         }
+        let restarts = if begun.elapsed() >= self.setup.stable { 0 } else { restarts };
         if restarts >= MAX_RESTARTS {
             eprintln!("[eklenti] {name} art arda çöktü; durduruldu. Ayrıntı için daemon günlüğüne bakın.");
             return;
@@ -248,7 +253,6 @@ mod tests {
     use std::{
         fs,
         sync::atomic::{AtomicBool, Ordering},
-        time::Instant,
     };
 
     /// Kendi binary'miz yerine argümanlarını günlüğe yazan sahte betik.
@@ -260,6 +264,10 @@ mod tests {
 
     impl Fixture {
         fn new(script: &str) -> Self {
+            Self::with_stable(script, Duration::from_secs(60))
+        }
+
+        fn with_stable(script: &str, stable: Duration) -> Self {
             use std::os::unix::fs::PermissionsExt;
             let dir = tempfile::tempdir().unwrap();
             let exe = dir.path().join("cli");
@@ -273,6 +281,7 @@ mod tests {
                 enabled: Box::new(move |_| flag.load(Ordering::SeqCst)),
                 exe,
                 restart_delay: Duration::from_millis(20),
+                stable,
                 stop_grace: Duration::from_millis(300),
             });
             Self { dir, enabled, host }
@@ -372,10 +381,21 @@ mod tests {
             enabled: Box::new(|_| true),
             exe: "/yok/translate-cli".into(),
             restart_delay: Duration::ZERO,
+            stable: Duration::ZERO,
             stop_grace: Duration::ZERO,
         });
         host.sync();
         assert_eq!(host.status()["tray"]["running"], false);
         host.stop_all();
+    }
+
+    /// Aylar içinde dağılmış çökmeler "art arda" sayılmaz.
+    #[test]
+    fn long_lived_process_gets_fresh_restarts() {
+        let f = Fixture::with_stable("sleep 0.1; exit 3", Duration::from_millis(50));
+        f.sync();
+        eventually("dörtten çok başlatma", || f.log().len() >= 7);
+        f.enabled.store(false, Ordering::SeqCst);
+        f.host.stop_all();
     }
 }
