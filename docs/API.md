@@ -36,7 +36,7 @@ Daemon yalnızca `http://127.0.0.1:<port>/v1` adresinde dinler. Varsayılan port
 ## Uç noktalar
 
 ### `GET /health`
-`{ "ok": true, "name": "translate-daemon", "version": "0.2.1", "api": 1, "pid": 123 }`
+`{ "ok": true, "name": "translate-daemon", "version": "0.3.0", "api": 1, "pid": 123 }`
 
 ### `GET /status`
 Sürüm, bellek, `online` (bool), `lastOnlineError`, `offlineEngineLoaded`, `offlineModelsInMemory`, `packs` (id listesi),
@@ -57,7 +57,7 @@ Yanıt (`TranslationResult`):
   "to": "tr",
   "engine": "online",            // online | offline
   "provider": "google",          // google (Google Cloud) | deepl | bergamot | none
-  "dictionary": [],              // alan korunur; bu sürümde her zaman boş
+  "dictionary": [],              // sözlük eklentisi açıksa en↔tr tek kelimede [{pos, terms: [{word, synonyms}]}]
   "fallbackReason": "...",       // yalnızca çevrimiçi başarısız olup yerel modele düşüldüyse
   "pivot": "en",                 // yalnızca İngilizce üzerinden iki aşamalı çevrimdışı çeviride
   "source": "selection",         // istekte verildiyse
@@ -120,7 +120,7 @@ Bilinen eklentiler (hepsi varsayılan **kapalı**):
 
 | Ad | Alanlar | Ne yapar |
 |---|---|---|
-| `dictionary` | `enabled` | Bu sürümde kullanılamıyor; ayar saklanır ama sonuç üretmez. |
+| `dictionary` | `enabled` | Tek kelimede en↔tr karşılıklar (gömülü Wiktionary verisi, CC BY-SA 4.0). |
 | `tray` | `enabled` | Daemon, `translate-cli tray` sürecini başlatır/durdurur. |
 | `ocr` | `enabled`, `languages` (ör. `"eng+tur"`) | Ekrandan çeviri (`translate-cli ocr-cli`). |
 
@@ -167,14 +167,15 @@ Olaylar (`event:` adı → `data:` JSON):
 25 saniyede bir `: ping` yorum satırı gelir.
 
 ### `POST /ocr-translate` (`ocr` eklentisi açıkken)
-İstek: `{ "from"?: "...", "to"?: "...", "textOnly"?: bool, "shortcut"?: bool }`. Daemon `translate-cli ocr-cli` sürecini o anda başlatır: kullanıcı ekrandan bölge
+İstek: `{ "from"?: "...", "to"?: "...", "textOnly"?: bool, "captureOnly"?: bool, "image"?: "...", "shortcut"?: bool }`. Daemon `translate-cli ocr-cli` sürecini o anda başlatır: kullanıcı ekrandan bölge
 seçer (Spectacle / grim+slurp / maim), Tesseract yazıyı tanır, CLI `POST /translate` ile çevirir. Yanıt `TranslationResult` (`source: "ocr"`).
 Hatalar: **409** `plugin_disabled` (eklenti kapalı) / `ocr_busy`, **400** `ocr_cancelled` (bölge seçilmedi), **422** `ocr_failed`
 (Tesseract yok, metin bulunamadı…), **504** `ocr_timeout` (120 sn). Kullanıcı bölge seçerken yanıt gecikir; istemci zaman aşımı ≥ 130 sn olmalı.
 
 - `textOnly: true`: metin okunur ama çevrilmez; yanıt `{ "text": "...", "source": "ocr" }`.
-- `shortcut: true`: art arda basışlara dayanıklı kip. Seçim sürerken ya da bittikten sonraki 0,7 sn içinde gelen istek `ocr_busy`
-  alır; seçim 3 sn'den uzun sürdüyse (ör. seçim aracı takıldıysa) eskisi `ocr_cancelled` ile kapatılıp yenisi başlatılır.
+- `captureOnly: true`: yalnız bölge yakalanır; yanıt `{ "image": "<ad>", "source": "ocr" }`. Görüntü `image` ile okununca silinir.
+- `image`: yakalanmış görüntü okunur (bölge seçtirilmez); `textOnly` ile birlikte kullanılabilir.
+- `shortcut: true`: seçim bittikten sonraki 0,7 sn içinde gelen istek (birikmiş basış) `ocr_busy` alır. Süren seçim kesilmez.
 
 ### `POST /shutdown` → daemon'u kapatır.
 
@@ -183,6 +184,7 @@ Hatalar: **409** `plugin_disabled` (eklenti kapalı) / `ocr_busy`, **400** `ocr_
 1. Kullanıcı kısayola basar → masaüstü `translate-cli popup` komutunu çalıştırır.
 2. CLI daemon'u (çalışmıyorsa) başlatır, önceki popup'ı kapatır ve `translate_app --popup --port=<port>` sürecini başlatır.
 3. Popup açılır açılmaz `POST /translate-selection` çağırır ve sonucu gösterir.
-   Ekrandan çeviride (`translate-cli ocr`) önce bölge okunur, sonra panel `--ocr-file=<yol>` ile açılır: dosyada
-   `{ "text": ... }` ya da `{ "error": { "code", "message" } }` vardır; panel okuyup siler ve metni `POST /translate` ile çevirir.
+   Ekrandan çeviride (`translate-cli ocr`) panel `--ocr-file=<yol>` ile hemen ama gizli başlatılır. Bölge seçilince CLI dosyaya
+   `{ "image": ... }` ya da `{ "error": { "code", "message" } }` yazar ve `<yol>.show` ile pencereyi gösterir; metin panelin içinde
+   okunup çevrilir. Seçim iptal edilirse panel süreci hiç görünmeden kapatılır.
 4. Flutter arayüzü kurulu değilse CLI çeviriyi masaüstü bildirimi olarak gösterir.

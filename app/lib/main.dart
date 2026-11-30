@@ -49,35 +49,46 @@ int resolveTab(List<String> args) {
   return 0;
 }
 
-/// Panelin ilk isteği: `--ocr-file=` varsa ekrandan okunan metin (ya da hata), yoksa seçili metin.
-/// Dosya bir kez okunup silinir.
-Future<Translation> Function() popupRequest(DaemonClient api, List<String> args) {
+/// Panelin ilk isteği: `--ocr-file=` varsa seçilen bölge (ya da hata), yoksa seçili metin.
+/// Dosyayı CLI bölge seçilince yazar; bir kez okunup silinir.
+PopupRequest popupRequest(DaemonClient api, List<String> args) {
   const prefix = '--ocr-file=';
   final path = args.where((a) => a.startsWith(prefix)).firstOrNull?.substring(prefix.length);
-  if (path == null) return api.translateSelection;
-  DaemonException failure = const DaemonException('ocr_failed', 'Ekrandan okunan metin alınamadı.');
-  try {
-    final file = File(path);
-    final Object? content = jsonDecode(file.readAsStringSync());
-    file.deleteSync();
-    switch (content) {
-      case {'text': final String text}:
-        return () => api.translate(text, source: 'ocr');
-      case {'error': {'code': final String code, 'message': final String message}}:
-        failure = DaemonException(code, message);
+  if (path == null) return (_) => api.translateSelection();
+  String? text;
+  Object? content;
+  return (onProgress) async {
+    if (text == null) {
+      onProgress('Metin okunuyor…', null);
+      content ??= await _readOnce(File(path));
+      switch (content) {
+        case {'image': final String image}:
+          text = await api.ocrText(image);
+        case {'error': {'code': final String code, 'message': final String message}}:
+          throw DaemonException(code, message);
+        default:
+          throw const DaemonException('ocr_failed', 'Ekran görüntüsü alınamadı.');
+      }
     }
-  } on FileSystemException {
-    // Aşağıdaki hata gösterilir.
-  } on FormatException {
-    // Aşağıdaki hata gösterilir.
-  }
-  // Yeniden denemede bölge baştan seçilir.
-  var first = true;
-  return () {
-    if (!first) return api.ocr();
-    first = false;
-    return Future.error(failure);
+    onProgress('Çevriliyor…', text);
+    return api.translate(text!, source: 'ocr');
   };
+}
+
+Future<Object?> _readOnce(File file) async {
+  // Gizli pencereyi bekleme süresi dolunca native taraf kapatır.
+  while (!file.existsSync()) {
+    await Future<void>.delayed(const Duration(milliseconds: 15));
+  }
+  try {
+    final text = file.readAsStringSync();
+    file.deleteSync();
+    return jsonDecode(text);
+  } on FileSystemException {
+    return const <String, Object?>{};
+  } on FormatException {
+    return const <String, Object?>{};
+  }
 }
 
 Future<void> main(List<String> args) async {
@@ -85,7 +96,8 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final api = DaemonClient(resolvePort(args));
   final request = popup ? popupRequest(api, args) : null;
-  final initial = request?.call().then<Object>(
+  final progress = PopupProgress();
+  final initial = request?.call(progress.update).then<Object>(
     (value) => value,
     onError: (Object error) => error,
   );
@@ -109,7 +121,7 @@ Future<void> main(List<String> args) async {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       home: popup
-          ? TranslationPopup(api: api, initial: initial!, request: request!)
+          ? TranslationPopup(api: api, initial: initial!, request: request!, progress: progress)
           : MainWindow(api: api, initialTab: resolveTab(args)),
     ),
   );

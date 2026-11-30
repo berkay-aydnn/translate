@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:translate_app/api/daemon_client.dart';
 import 'package:translate_app/main_window/main_window.dart';
+import 'package:translate_app/ui/widgets.dart';
 import 'package:translate_app/ocr_languages.dart';
 import 'package:translate_app/ui/theme.dart';
 
@@ -152,17 +153,27 @@ void main() {
     expect(find.byKey(const ValueKey('capture-ocr')).hitTestable(), findsOneWidget);
   });
 
-  testWidgets('Sözlük eklentisi Yakında: açılamaz, açıksa kapatılabilir', (tester) async {
+  testWidgets('Sözlük eklentisi açılabilir', (tester) async {
     final api = _FakeClient()..dictionary = false;
     await _pump(tester, api);
-    expect(find.text('Yakında'), findsOneWidget);
-    expect(tester.widget<Switch>(find.byType(Switch).first).onChanged, isNull);
-    api.dictionary = true;
-    api.stream.add((name: 'hello', data: {}));
-    await tester.pumpAndSettle();
+    expect(find.text('Yakında'), findsNothing);
     await _tap(tester, find.byType(Switch).first);
-    expect(api.saved.last, {'enabled': false});
-    expect(tester.widget<Switch>(find.byType(Switch).first).onChanged, isNull);
+    expect(api.saved.last, {'enabled': true});
+  });
+
+  testWidgets('Sözlük karşılığına tıklanınca kopyalanır', (tester) async {
+    final copied = <String>[];
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: DictionaryView(
+          groups: const [(pos: 'noun', terms: [(word: 'kitap', synonyms: <String>[])])],
+          onCopy: copied.add,
+        ),
+      ),
+    ));
+    expect(find.text('İSİM'), findsOneWidget);
+    await tester.tap(find.textContaining('kitap'));
+    expect(copied, ['kitap']);
   });
 
   testWidgets('En küçük pencerede taşma yok', (tester) async {

@@ -12,7 +12,7 @@ API anahtarınızı girerek çevrimiçi çeviriyi de açabilirsiniz. Anahtar yok
   Popup yalnızca açıkken çalışır.
 - **Dil paketleri.** Mozilla kataloğundaki dil çiftlerinden istediğiniz kurulabilir, kendi modelinizi de ekleyebilirsiniz.
 - **Eklentiler.** Sistem tepsisi ve ekrandan çeviri (OCR) isteğe bağlıdır. Varsayılan olarak kapalıdır ve kapalıyken hiç çalışmaz.
-- **Sözlük modu bu sürümde kullanılamıyor.** Desteklenen çevrimiçi sağlayıcılar sözlük verisi sunmuyor.
+- **Sözlük modu** (Eklentiler'den açılır): tek kelimede İngilizce ↔ Türkçe karşılıkları çevrimdışı gösterir. Veri Wiktionary'den (CC BY-SA 4.0, `rust/assets/dictionary/LICENSE.txt`).
 
 ## Mimari
 
@@ -206,7 +206,7 @@ Daemon dosya değişikliğini kendisi algılar, yeniden başlatmaya gerek yoktur
 
 | Eklenti | Ne yapar | Kaynak kullanımı |
 |---|---|---|
-| `dictionary` | **Bu sürümde kullanılamıyor**: çevrimiçi sağlayıcılar sözlük verisi sunmuyor. Ayar uyumluluk için durur. | — |
+| `dictionary` | Tek kelimede karşılıkları türleriyle gösterir (en ↔ tr, çevrimdışı). | — |
 | `tray` | Sistem tepsisinde simge gösterir: seçimi çevir, pencereyi aç, motor seçimi ([ayrıntı](docs/plugins/tray.md)) | Açıkken ayrı küçük bir süreç |
 | `ocr` | Ekranın seçilen bölgesindeki yazıyı tanıyıp çevirir; `tesseract` gerekir ([ayrıntı](docs/plugins/ocr.md)) | Yalnızca kullanıldığı anda |
 

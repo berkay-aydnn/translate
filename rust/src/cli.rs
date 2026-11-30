@@ -505,34 +505,64 @@ impl Cli<'_> {
     fn popup(&mut self) -> Result<i32> {
         self.ensure_daemon()?;
         let Some(bin) = self.find_popup_binary() else { return self.notify_selection() };
-        self.show_popup(&bin, None)
-    }
-
-    fn show_popup(&self, bin: &Path, extra: Option<String>) -> Result<i32> {
-        let pid_file = self.paths.data_dir.join("popup.pid");
-        // Aynı anda gelen iki basış iki panel bırakmasın: kapat, aç, yaz adımları tek seferde yapılır.
-        let lock = fs::File::create(self.paths.data_dir.join("popup.lock"))?;
-        // SAFETY: açık ve geçerli bir dosya tanıtıcısı; kilit dosya kapanınca bırakılır.
-        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) };
-        close_previous_popup(&pid_file);
-        let mut args = vec!["--popup".to_string(), self.port_arg()];
-        args.extend(extra);
-        let pid = (self.spawn_window)(bin, &args)?;
-        fs::write(pid_file, pid.to_string())?;
+        let _lock = self.popup_lock()?;
+        close_previous_popup(&self.pid_file());
+        let pid = (self.spawn_window)(&bin, &["--popup".to_string(), self.port_arg()])?;
+        fs::write(self.pid_file(), pid.to_string())?;
         Ok(0)
     }
 
-    /// Okunan metni ya da hatayı panele yalnız sahibinin okuyabildiği dosyayla verir (komut satırı herkese açıktır).
-    /// Panel dosyayı okuyunca siler.
-    fn show_ocr_popup(&self, bin: &Path, content: &Value) -> Result<i32> {
+    fn pid_file(&self) -> PathBuf {
+        self.paths.data_dir.join("popup.pid")
+    }
+
+    /// Aynı anda gelen iki basış iki panel bırakmasın: kapat, aç, yaz adımları tek seferde yapılır.
+    fn popup_lock(&self) -> Result<fs::File> {
+        let file = fs::File::create(self.paths.data_dir.join("popup.lock"))?;
+        // SAFETY: açık ve geçerli bir dosya tanıtıcısı; kilit dosya kapanınca bırakılır.
+        unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+        Ok(file)
+    }
+
+    /// Paneli gizli başlatır, bölge seçilince gösterir; metin panelin içinde okunup çevrilir.
+    fn ocr_popup(&mut self, bin: &Path) -> Result<i32> {
+        let lock = fs::File::create(self.paths.data_dir.join("ocr.lock"))?;
+        // Süren seçim varken gelen basış yok sayılır.
+        // SAFETY: açık ve geçerli bir dosya tanıtıcısı; kilit dosya kapanınca bırakılır.
+        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            return Ok(0);
+        }
         let file = self.paths.data_dir.join(format!("ocr-{}.json", std::process::id()));
-        let _ = fs::remove_file(&file);
-        fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&file)?.write_all(content.to_string().as_bytes())?;
-        let shown = self.show_popup(bin, Some(format!("--ocr-file={}", file.display())));
+        let args = ["--popup".to_string(), self.port_arg(), format!("--ocr-file={}", file.display())];
+        let pid = (self.spawn_window)(bin, &args)?;
+        let body = json!({ "shortcut": true, "captureOnly": true });
+        let content = match self.api("POST", "/ocr-translate", Some(&body), Duration::from_secs(130)) {
+            Ok(r) => json!({ "image": field(&r, "image") }),
+            Err(e) if e.code == "ocr_busy" || e.code == "ocr_cancelled" => {
+                stop_popup(pid);
+                return if e.code == "ocr_busy" { Ok(0) } else { Err(e) };
+            }
+            Err(e) => json!({ "error": { "code": e.code, "message": e.message } }),
+        };
+        let shown = self.reveal_popup(pid, &file, &content);
         if shown.is_err() {
+            stop_popup(pid);
             let _ = fs::remove_file(&file);
         }
-        shown
+        shown.map(|()| 0)
+    }
+
+    /// Panel `<dosya>`yı okuyup siler; pencere `<dosya>.show` oluşunca görünür.
+    fn reveal_popup(&self, pid: u32, file: &Path, content: &Value) -> Result<()> {
+        let part = file.with_extension("part");
+        let _ = fs::remove_file(&part);
+        fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&part)?.write_all(content.to_string().as_bytes())?;
+        fs::rename(&part, file)?;
+        let _lock = self.popup_lock()?;
+        close_previous_popup(&self.pid_file());
+        fs::write(self.pid_file(), pid.to_string())?;
+        fs::write(file.with_extension("json.show"), "")?;
+        Ok(())
     }
 
     fn open(&mut self) -> Result<i32> {
@@ -546,28 +576,23 @@ impl Cli<'_> {
 
     fn ocr(&mut self) -> Result<i32> {
         self.ensure_daemon()?;
-        let popup = self.find_popup_binary();
-        let body = json!({ "shortcut": true, "textOnly": popup.is_some() });
-        match (self.api("POST", "/ocr-translate", Some(&body), Duration::from_secs(130)), popup) {
-            (Ok(r), Some(bin)) => self.show_ocr_popup(&bin, &json!({ "text": field(&r, "text") })),
-            (Ok(r), None) => {
+        if let Some(bin) = self.find_popup_binary() {
+            return self.ocr_popup(&bin);
+        }
+        match self.api("POST", "/ocr-translate", Some(&json!({ "shortcut": true })), Duration::from_secs(130)) {
+            Ok(r) => {
                 let title = format!("Ekrandan çeviri ({} → {})", field(&r, "from"), field(&r, "to"));
                 let translation = field(&r, "translation");
                 (self.notify)(&title, &translation);
                 self.line(&translation);
                 Ok(0)
             }
-            (Err(e), popup) => {
+            Err(e) => {
                 // Kısayola art arda basılırsa ilk seçim sürer; fazladan basışlar sessizce yok sayılır.
                 if e.code == "ocr_busy" {
                     return Ok(0);
                 }
-                if e.code == "ocr_cancelled" {
-                    return Err(e);
-                }
-                if let Some(bin) = popup {
-                    self.show_ocr_popup(&bin, &json!({ "error": { "code": e.code, "message": e.message } }))?;
-                } else {
+                if e.code != "ocr_cancelled" {
                     (self.notify)("Ekrandan çeviri yapılamadı", &e.message);
                 }
                 Err(e)
@@ -751,14 +776,17 @@ fn is_executable(path: &Path) -> bool {
 /// Önceki popup hâlâ açıksa kapat: her kısayolda taze bir pencere açılır (Wayland'de odak böyle garanti olur).
 fn close_previous_popup(pid_file: &Path) {
     let Ok(text) = fs::read_to_string(pid_file) else { return };
-    let Ok(pid) = js_trim(&text).parse::<libc::pid_t>() else { return };
-    if pid <= 0 {
-        return;
+    if let Ok(pid) = js_trim(&text).parse() {
+        stop_popup(pid);
     }
+}
+
+fn stop_popup(pid: u32) {
+    let Ok(raw) = libc::pid_t::try_from(pid) else { return };
     let Ok(cmdline) = fs::read(format!("/proc/{pid}/cmdline")) else { return };
-    if find(&cmdline, b"translate_app").is_some() {
+    if raw > 0 && find(&cmdline, b"translate_app").is_some() {
         // SAFETY: pid pozitif; yalnız tek sürece sinyal gider.
-        unsafe { libc::kill(pid, libc::SIGTERM) };
+        unsafe { libc::kill(raw, libc::SIGTERM) };
     }
 }
 
@@ -1001,7 +1029,7 @@ mod tests {
         assert_eq!(notes(), [("Çeviri yapılamadı".to_string(), "Seçim yok".to_string())]);
 
         let (code, out, _, req) = call(|_| ok(RESULT), &["ocr"]);
-        assert_eq!((code, out.as_str(), req[0].body.as_str()), (0, "selam\n", r#"{"shortcut":true,"textOnly":false}"#));
+        assert_eq!((code, out.as_str(), req[0].body.as_str()), (0, "selam\n", r#"{"shortcut":true}"#));
         assert_eq!(notes()[0].0, "Ekrandan çeviri (en → tr)");
 
         let (code, _, err, _) =
@@ -1049,11 +1077,12 @@ mod tests {
         // OCR sonucu bildirim yerine panelde açılır.
         notes();
         fs::remove_file(&got).unwrap();
-        let (ocr_port, requests) = fake_daemon(|_| ok(r#"{"text":"Hello"}"#));
+        let (ocr_port, requests) = fake_daemon(|_| ok(r#"{"image":"translate-ocr-1"}"#));
         assert_eq!(cli_run(ocr_port, home.path(), &["ocr"], false).0, 0);
-        assert!(requests.lock().unwrap().iter().any(|r| r.body == r#"{"shortcut":true,"textOnly":true}"#));
+        assert!(requests.lock().unwrap().iter().any(|r| r.body == r#"{"shortcut":true,"captureOnly":true}"#));
         let file = home.path().join(format!("data/ocr-{}.json", std::process::id()));
-        assert_eq!(fs::read_to_string(&file).unwrap(), r#"{"text":"Hello"}"#);
+        assert_eq!(fs::read_to_string(&file).unwrap(), r#"{"image":"translate-ocr-1"}"#);
+        assert!(file.with_extension("json.show").exists());
         let start = Instant::now();
         let mut line = String::new();
         while line.is_empty() && start.elapsed() < Duration::from_secs(3) {
@@ -1062,6 +1091,20 @@ mod tests {
         }
         assert_eq!(line.trim(), format!("--popup --port={ocr_port} --ocr-file={}", file.display()));
         assert!(notes().is_empty());
+
+        // İptalde gizli panel kapatılır, dosya bırakılmaz.
+        fs::remove_file(&file).unwrap();
+        fs::remove_file(file.with_extension("json.show")).unwrap();
+        let app = home.path().join("translate_app");
+        write_script(&app, "sleep 3");
+        fs::write(home.path().join("config/config.json"), json!({"popupCommand": app}).to_string()).unwrap();
+        let (bad_port, _) = fake_daemon(|_| (400, r#"{"error":{"message":"İptal","code":"ocr_cancelled"}}"#.into()));
+        assert_eq!(cli_run(bad_port, home.path(), &["ocr"], false).0, 1);
+        assert!(!file.exists() && !file.with_extension("json.show").exists());
+        let held = fs::File::create(home.path().join("data/ocr.lock")).unwrap();
+        // SAFETY: geçerli tanıtıcı.
+        unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX) };
+        assert_eq!(cli_run(bad_port, home.path(), &["ocr"], false).0, 0);
 
         fs::write(home.path().join("config/config.json"), r#"{"popupCommand":"/yok/ui"}"#).unwrap();
         let (code, _, err) = cli_run(port, home.path(), &["open"], false);

@@ -147,6 +147,7 @@ python3 /src/packaging/scripts/generate-licenses.py \
   --cargo-manifest /work/rust/Cargo.toml \
   --flutter-bundle "$FLUTTER_BUNDLE" \
   --out-dir /work/licenses
+cp /src/rust/assets/dictionary/LICENSE.txt /work/licenses/DICTIONARY-CC-BY-SA-4.0.txt
 
 rsvg-convert -w 256 -h 256 \
   /src/packaging/assets/dev.berkay.translate_app.svg \
@@ -198,7 +199,7 @@ install -m 0644 /src/packaging/assets/dev.berkay.translate_app.svg \
 install -m 0644 /work/generated/dev.berkay.translate_app.png \
   "$ROOTFS/usr/share/icons/hicolor/256x256/apps/dev.berkay.translate_app.png"
 
-for f in LICENSE FXTRANSLATE-MPL-2.0.txt THIRD-PARTY-RUST-LICENSES.txt FLUTTER-NOTICES.txt; do
+for f in LICENSE DICTIONARY-CC-BY-SA-4.0.txt FXTRANSLATE-MPL-2.0.txt THIRD-PARTY-RUST-LICENSES.txt FLUTTER-NOTICES.txt; do
   install -m 0644 "/work/licenses/$f" "$ROOTFS/usr/share/licenses/translate/$f"
 done
 

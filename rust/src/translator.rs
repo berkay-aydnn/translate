@@ -34,12 +34,14 @@ trait Host: Send + Sync {
     fn source_languages(&self) -> Vec<String>;
     fn route(&self, from: &str, to: &str) -> Option<Vec<Pack>>;
     fn add_history(&self, entry: Value);
+    fn dictionary_enabled(&self) -> bool;
 }
 
 struct Modules {
     config: Arc<Config>,
     packs: Arc<PackManager>,
     history: Arc<History>,
+    plugins: Arc<PluginManager>,
 }
 impl Host for Modules {
     fn config(&self) -> ConfigData {
@@ -53,6 +55,9 @@ impl Host for Modules {
     }
     fn add_history(&self, entry: Value) {
         self.history.add(entry)
+    }
+    fn dictionary_enabled(&self) -> bool {
+        self.plugins.is_enabled("dictionary")
     }
 }
 
@@ -86,8 +91,8 @@ pub struct Translator {
 }
 
 impl Translator {
-    pub fn new(config: Arc<Config>, packs: Arc<PackManager>, engine: Arc<dyn OfflineEngine>, history: Arc<History>, _plugins: Arc<PluginManager>, bus: Arc<EventBus>, http: Arc<dyn HttpClient>) -> Self {
-        Self::with_host(Box::new(Modules { config, packs, history }), engine, bus, http)
+    pub fn new(config: Arc<Config>, packs: Arc<PackManager>, engine: Arc<dyn OfflineEngine>, history: Arc<History>, plugins: Arc<PluginManager>, bus: Arc<EventBus>, http: Arc<dyn HttpClient>) -> Self {
+        Self::with_host(Box::new(Modules { config, packs, history, plugins }), engine, bus, http)
     }
 
     fn with_host(host: Box<dyn Host>, engine: Arc<dyn OfflineEngine>, bus: Arc<EventBus>, http: Arc<dyn HttpClient>) -> Self {
@@ -248,6 +253,11 @@ impl Translator {
     /// `source`: isteğin nereden geldiği (selection | ocr | manual | cli …); olaya ve geçmişe yansır.
     fn finish(&self, mut out: Map<String, Value>, cached: bool, source: Option<&str>) -> Value {
         out.insert("cached".into(), cached.into());
+        if self.host.dictionary_enabled() {
+            let field = |k: &str| out.get(k).and_then(Value::as_str).unwrap_or_default();
+            let found = crate::dictionary::lookup(field("text"), field("from"), field("to"));
+            out.insert("dictionary".into(), found);
+        }
         if let Some(source) = source.filter(|s| is_valid_source(s)) {
             out.insert("source".into(), source.into());
         }
@@ -329,7 +339,7 @@ fn result_map(translation: String, from: &str, to: &str, provider: &str) -> Map<
     out.insert("translation".into(), translation.into());
     out.insert("from".into(), from.into());
     out.insert("to".into(), to.into());
-    // API sözleşmesi: alan korunur; hiçbir sağlayıcı sözlük verisi üretmiyor.
+    // Sözlük eklentisi açıksa `finish` doldurur; önbelleğe girmez.
     out.insert("dictionary".into(), Value::Array(Vec::new()));
     out.insert("provider".into(), provider.into());
     out
@@ -398,6 +408,7 @@ mod tests {
         config: Arc<Mutex<ConfigData>>,
         packs: Arc<Mutex<Vec<(&'static str, &'static str)>>>,
         history: Arc<Mutex<Vec<Value>>>,
+        dictionary: Arc<AtomicBool>,
     }
     fn pack(from: &str, to: &str) -> Pack {
         Pack {
@@ -412,6 +423,9 @@ mod tests {
         }
     }
     impl Host for FakeHost {
+        fn dictionary_enabled(&self) -> bool {
+            self.dictionary.load(Ordering::SeqCst)
+        }
         fn config(&self) -> ConfigData {
             self.config.lock().unwrap().clone()
         }
@@ -487,6 +501,7 @@ mod tests {
             popup_command: String::new(),
         };
         let host = FakeHost {
+            dictionary: Arc::default(),
             config: Arc::new(Mutex::new(config)),
             packs: Arc::new(Mutex::new(vec![("en", "tr")])),
             history: Arc::default(),
@@ -511,6 +526,19 @@ mod tests {
     }
     fn keys(v: &Value) -> Vec<&str> {
         v.as_object().unwrap().keys().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn dictionary_follows_the_plugin_even_for_cached_results() {
+        let s = setup(FakeHttp::reply(200, json!({})));
+        s.set(|c| c.engine = "offline".into());
+        let ask = || s.run(json!({ "text": "book", "from": "en", "to": "tr" }));
+        assert_eq!(ask()["dictionary"], json!([]));
+        s.host.dictionary.store(true, Ordering::SeqCst);
+        let r = ask();
+        assert_eq!((&r["cached"], &r["dictionary"][0]["terms"][0]["word"]), (&json!(true), &json!("kitap")));
+        s.host.dictionary.store(false, Ordering::SeqCst);
+        assert_eq!(ask()["dictionary"], json!([]));
     }
 
     #[test]

@@ -20,6 +20,7 @@ macro_rules! eprintln {
 pub mod cli;
 pub mod config;
 pub mod daemon;
+pub mod dictionary;
 pub mod detect;
 pub mod engine;
 pub mod engine_worker;

@@ -2,18 +2,53 @@
 
 #include <flutter_linux/flutter_linux.h>
 
+#include <glib/gstdio.h>
+#include <unistd.h>
+
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  // Ekrandan çeviride pencere, bu dosya oluşana dek (bölge seçilene dek) gizlidir.
+  gchar* show_file;
+  pid_t parent;
+  gint64 deadline;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+static gboolean wait_for_show_cb(gpointer data) {
+  MyApplication* self = MY_APPLICATION(data);
+  GList* windows = gtk_application_get_windows(GTK_APPLICATION(self));
+  if (windows != nullptr && g_unlink(self->show_file) == 0) {
+    gtk_window_present(GTK_WINDOW(windows->data));
+    g_object_unref(self);
+    return G_SOURCE_REMOVE;
+  }
+  // Komut satırı aracı ölürse gizli süreç geride kalmasın.
+  if (windows == nullptr || getppid() != self->parent ||
+      g_get_monotonic_time() > self->deadline) {
+    // Araç dosyayı yazıp hemen çıkmış olabilir.
+    if (windows != nullptr && g_unlink(self->show_file) == 0) {
+      gtk_window_present(GTK_WINDOW(windows->data));
+    } else {
+      _exit(0);
+    }
+    g_object_unref(self);
+    return G_SOURCE_REMOVE;
+  }
+  return G_SOURCE_CONTINUE;
+}
+
 // Pencereyi ilk Flutter karesi hazır olduğunda göster.
 static void first_frame_cb(MyApplication* self, FlView* view) {
-  gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+  if (self->show_file == nullptr) {
+    gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+    return;
+  }
+  g_object_ref(self);
+  g_timeout_add(15, wait_for_show_cb, self);
 }
 
 // Pencere simgesi: temada uygulama simgesi yoksa (paket kurulmadan, doğrudan
@@ -38,6 +73,14 @@ static void set_window_icon() {
 // Uygulama penceresini oluştur.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+
+  for (char** arg = self->dart_entrypoint_arguments; *arg != nullptr; arg++) {
+    if (g_str_has_prefix(*arg, "--ocr-file=")) {
+      self->show_file = g_strconcat(*arg + strlen("--ocr-file="), ".show", nullptr);
+      self->parent = getppid();
+      self->deadline = g_get_monotonic_time() + 135 * G_TIME_SPAN_SECOND;
+    }
+  }
 
   set_window_icon();
   GtkWindow* window =
@@ -95,6 +138,7 @@ static gboolean my_application_local_command_line(GApplication* application,
 // Argümanları serbest bırak.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  g_clear_pointer(&self->show_file, g_free);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }

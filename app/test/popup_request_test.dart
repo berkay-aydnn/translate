@@ -15,6 +15,12 @@ class _Api extends DaemonClient {
   }
 
   @override
+  Future<String> ocrText(String image) async {
+    calls.add('görüntü:$image');
+    return 'Merhaba';
+  }
+
+  @override
   Future<Translation> translateSelection({String? to, String? engine}) {
     calls.add('seçim');
     return Future.error(const DaemonException('x', 'x'));
@@ -24,21 +30,30 @@ class _Api extends DaemonClient {
 void main() {
   Matcher error(String code) => throwsA(isA<DaemonException>().having((e) => e.code, 'code', code));
 
-  test('panel ekrandan okunan metni çevirir, dosyayı siler', () async {
+  test('panel görüntüyü okutur, metni gösterip çevirir, dosyayı siler', () async {
     final dir = Directory.systemTemp.createTempSync();
     addTearDown(() => dir.deleteSync(recursive: true));
-    final file = File('${dir.path}/ocr.json')..writeAsStringSync('{"text":"Merhaba"}');
+    final file = File('${dir.path}/ocr.json');
     final api = _Api();
+    final steps = <String>[];
+    void progress(String status, String? text) => steps.add('$status $text');
     final request = popupRequest(api, ['--popup', '--ocr-file=${file.path}']);
+    final pending = expectLater(request(progress), error('x'));
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(api.calls, isEmpty); // bölge henüz seçilmedi
+    file.writeAsStringSync('{"image":"translate-ocr-1"}');
+    await pending;
     expect(file.existsSync(), isFalse);
-    await expectLater(request(), error('x'));
-    await expectLater(request(), error('x'));
-    expect(api.calls, ['ocr:Merhaba', 'ocr:Merhaba']);
+    expect(steps, ['Metin okunuyor… null', 'Çevriliyor… Merhaba']);
+    // Yeniden denemede görüntü tekrar okunmaz.
+    await expectLater(request(progress), error('x'));
+    expect(api.calls, ['görüntü:translate-ocr-1', 'ocr:Merhaba', 'ocr:Merhaba']);
 
     file.writeAsStringSync('{"error":{"code":"plugin_disabled","message":"kapalı"}}');
-    await expectLater(popupRequest(api, ['--ocr-file=${file.path}'])(), error('plugin_disabled'));
-    await expectLater(popupRequest(api, ['--ocr-file=${file.path}'])(), error('ocr_failed'));
-    await expectLater(popupRequest(api, ['--popup'])(), error('x'));
+    await expectLater(popupRequest(api, ['--ocr-file=${file.path}'])(progress), error('plugin_disabled'));
+    file.writeAsStringSync('bozuk');
+    await expectLater(popupRequest(api, ['--ocr-file=${file.path}'])(progress), error('ocr_failed'));
+    await expectLater(popupRequest(api, ['--popup'])(progress), error('x'));
     expect(api.calls.last, 'seçim');
   });
 }

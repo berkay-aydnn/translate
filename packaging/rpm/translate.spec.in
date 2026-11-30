@@ -14,7 +14,7 @@ Version:        @VERSION@
 Release:        1
 Summary:        Online and offline Linux desktop translator
 
-License:        MIT AND MPL-2.0
+License:        MIT AND MPL-2.0 AND CC-BY-SA-4.0
 URL:            https://github.com/berkay-aydnn/translate
 ExclusiveArch:  x86_64
 
@@ -53,6 +53,7 @@ cp -a %{_sourcedir}/stage/. %{buildroot}/
 %files
 %dir /usr/share/licenses/translate
 %license /usr/share/licenses/translate/LICENSE
+%license /usr/share/licenses/translate/DICTIONARY-CC-BY-SA-4.0.txt
 %license /usr/share/licenses/translate/FXTRANSLATE-MPL-2.0.txt
 %license /usr/share/licenses/translate/THIRD-PARTY-RUST-LICENSES.txt
 %license /usr/share/licenses/translate/FLUTTER-NOTICES.txt

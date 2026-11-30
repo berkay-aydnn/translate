@@ -56,7 +56,7 @@ fn plugin_default(name: &str) -> Option<Map<String, Value>> {
 fn plugin_info(name: &str) -> &'static str {
     match name {
         "dictionary" => {
-            "Bu sürümde kullanılamıyor: çevrimiçi sağlayıcılar sözlük verisi sunmuyor."
+            "Tek kelime çevirince karşılıklarını türleriyle gösterir (İngilizce ↔ Türkçe, çevrimdışı). Kaynak: Wiktionary, CC BY-SA 4.0."
         }
         "tray" => "Sistem tepsisinde simge gösterir (KDE/StatusNotifierItem).",
         "ocr" => "Ekranın seçilen bölgesindeki yazıyı tanıyıp çevirir (tesseract gerekir).",

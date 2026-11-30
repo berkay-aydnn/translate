@@ -10,7 +10,7 @@ use std::{
     io::{self, Read, Write},
     os::unix::{
         ffi::OsStrExt,
-        fs::{symlink, DirBuilderExt, PermissionsExt},
+        fs::{symlink, DirBuilderExt, MetadataExt, PermissionsExt},
     },
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
@@ -22,7 +22,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const USAGE: &str = "Kullanım: translate-cli ocr-cli [--notify] [--text-only] [--from <dil>] [--to <dil>]";
+const USAGE: &str = "Kullanım: translate-cli ocr-cli [--notify] [--capture-only | --image <ad>] [--text-only] [--from <dil>] [--to <dil>]";
 const INSTALL_TESSERACT: &str = "Fedora: sudo dnf install tesseract tesseract-langpack-eng tesseract-langpack-tur";
 const DISABLED: &str = "Ayarlardan OCR'ı açın.";
 const DEFAULT_PORT: u64 = 47321;
@@ -101,6 +101,8 @@ struct Options {
     help: bool,
     notify: bool,
     text_only: bool,
+    capture_only: bool,
+    image: Option<String>,
     from: Option<String>,
     to: Option<String>,
 }
@@ -124,7 +126,7 @@ fn parse_args(args: &[String]) -> std::result::Result<Options, String> {
                 None => (long, None),
             };
             match name {
-                "help" | "notify" | "text-only" => {
+                "help" | "notify" | "text-only" | "capture-only" => {
                     if inline.is_some() {
                         let shown = if name == "help" { "-h, --help".into() } else { format!("--{name}") };
                         return Err(format!("Option '{shown}' does not take an argument"));
@@ -132,10 +134,11 @@ fn parse_args(args: &[String]) -> std::result::Result<Options, String> {
                     match name {
                         "help" => options.help = true,
                         "notify" => options.notify = true,
+                        "capture-only" => options.capture_only = true,
                         _ => options.text_only = true,
                     }
                 }
-                "from" | "to" => {
+                "from" | "to" | "image" => {
                     let value = match inline {
                         Some(value) => value.to_string(),
                         None => {
@@ -146,10 +149,10 @@ fn parse_args(args: &[String]) -> std::result::Result<Options, String> {
                             value.clone()
                         }
                     };
-                    if name == "from" {
-                        options.from = Some(value);
-                    } else {
-                        options.to = Some(value);
+                    match name {
+                        "from" => options.from = Some(value),
+                        "to" => options.to = Some(value),
+                        _ => options.image = Some(value),
                     }
                 }
                 _ => return Err(unknown(&format!("--{name}"))),
@@ -450,6 +453,37 @@ fn capture_region(output: &Path) -> Step<()> {
     Err("X11 ekran görüntüsü aracı bulunamadı. Fedora: sudo dnf install maim (veya sudo dnf install ImageMagick).".into())
 }
 
+const IMAGE: &str = "region.png";
+const TEMP_PREFIX: &str = "translate-ocr-";
+/// Panel görüntüyü hemen okur; bundan eski klasör, panel açılamadan kapandığı için sahipsizdir.
+const STALE: Duration = Duration::from_secs(10 * 60);
+
+/// `--capture-only` ile bırakılıp hiç okunmamış görüntüleri siler.
+fn remove_stale() {
+    // SAFETY: geteuid her zaman başarılıdır.
+    let uid = unsafe { libc::geteuid() };
+    for entry in fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+        let ours = entry.file_name().to_str().is_some_and(|n| n.starts_with(TEMP_PREFIX));
+        let Ok(meta) = entry.metadata() else { continue };
+        let old = meta.modified().is_ok_and(|t| t.elapsed().is_ok_and(|age| age > STALE));
+        if ours && old && meta.is_dir() && meta.uid() == uid {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// `--capture-only` çıktısındaki klasör; okunduktan sonra silinir.
+fn open_capture(name: &str) -> Step<TempDir> {
+    let plain = name.strip_prefix(TEMP_PREFIX).is_some_and(|n| n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
+    let path = std::env::temp_dir().join(name);
+    // SAFETY: geteuid her zaman başarılıdır.
+    let uid = unsafe { libc::geteuid() };
+    if !plain || !fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir() && m.uid() == uid) {
+        return Err("Ekran görüntüsü bulunamadı. Bölgeyi yeniden seçin.".into());
+    }
+    Ok(TempDir(path))
+}
+
 /// Yalnız sahibinin okuyabildiği geçici klasör; her çıkış yolunda silinir.
 struct TempDir(PathBuf);
 impl TempDir {
@@ -458,7 +492,7 @@ impl TempDir {
         let mut attempt = 0u32;
         loop {
             let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-            let path = base.join(format!("translate-ocr-{}-{nanos:x}-{attempt}", std::process::id()));
+            let path = base.join(format!("{TEMP_PREFIX}{}-{nanos:x}-{attempt}", std::process::id()));
             match fs::DirBuilder::new().mode(0o700).create(&path) {
                 Ok(()) => {
                     let dir = Self(path);
@@ -478,11 +512,16 @@ impl Drop for TempDir {
     }
 }
 
-fn read_screen(languages: &str) -> Step<String> {
+fn capture() -> Step<TempDir> {
+    remove_stale();
     tesseract(&["--version"])?;
     let dir = TempDir::new()?;
-    let png = dir.0.join("region.png");
-    capture_region(&png)?;
+    capture_region(&dir.0.join(IMAGE))?;
+    Ok(dir)
+}
+
+fn recognize(dir: &TempDir, languages: &str) -> Step<String> {
+    let png = dir.0.join(IMAGE);
     let args = [png.as_os_str(), OsStr::new("-"), OsStr::new("-l"), OsStr::new(languages)];
     Ok(clean_text(&tesseract(&args)?))
 }
@@ -627,7 +666,20 @@ fn execute(options: &Options) -> Step<()> {
     if !cfg!(target_os = "linux") {
         return Err("Ekrandan OCR şu anda yalnızca Linux'ta destekleniyor.".into());
     }
-    let text = read_screen(&languages)?;
+    let dir = match &options.image {
+        Some(name) => open_capture(name)?,
+        None => capture()?,
+    };
+    check_signal()?;
+    if options.capture_only {
+        // Klasör bırakılır: panel `--image` ile okutup sildirir.
+        let path = std::mem::ManuallyDrop::new(dir);
+        let name = path.0.file_name().unwrap_or_default().to_string_lossy();
+        say(io::stdout(), &json!({ "image": name }).to_string());
+        return Ok(());
+    }
+    let text = recognize(&dir, &languages)?;
+    drop(dir);
     check_signal()?;
     if text.is_empty() {
         return Err("Seçilen bölgede metin bulunamadı.".into());
@@ -836,6 +888,22 @@ printf PNG > "$5""#;
             "[--app-name=Translate][--icon=dev.berkay.translate_app][--][Ekrandan çeviri (en → tr)][Merhaba &amp; &lt;dünya&gt;\n\n<i>Hello &lt;wor ld&gt;</i>]"
         );
         assert!(f.temp_is_empty());
+    }
+
+    #[test]
+    fn capture_then_recognize() {
+        let f = Fixture::new();
+        f.tool("spectacle", SPECTACLE);
+        let (code, out, _) = f.run(&["--capture-only"], "wayland");
+        let image: Value = serde_json::from_str(&out).unwrap();
+        let name = image["image"].as_str().unwrap();
+        assert!(code == 0 && !f.temp_is_empty() && !f.log("log").contains("-l eng"), "{out}");
+        let text = f.run(&["--image", name, "--text-only"], "wayland");
+        assert_eq!((text.0, text.1.as_str()), (0, "{\"text\":\"Hello <wor ld>\"}\n"));
+        assert!(f.temp_is_empty());
+        for bad in [name, "../x", "translate-ocr-../x", "/etc"] {
+            assert!(f.run(&["--image", bad, "--text-only"], "wayland").2.contains("bulunamadı"), "{bad}");
+        }
     }
 
     #[test]

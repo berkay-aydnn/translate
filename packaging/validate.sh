@@ -283,7 +283,7 @@ podman_run --offline \
     (cd "$TMP_EX" && "$AI" --appimage-extract >/dev/null)
     test -x "$TMP_EX/squashfs-root/usr/bin/translate-cli"
     test -x "$TMP_EX/squashfs-root/usr/lib/translate/app/translate_app"
-    for f in LICENSE FXTRANSLATE-MPL-2.0.txt THIRD-PARTY-RUST-LICENSES.txt FLUTTER-NOTICES.txt; do
+    for f in LICENSE DICTIONARY-CC-BY-SA-4.0.txt FXTRANSLATE-MPL-2.0.txt THIRD-PARTY-RUST-LICENSES.txt FLUTTER-NOTICES.txt; do
       test -f "$TMP_EX/squashfs-root/usr/share/licenses/translate/$f"
     done
     for bin in "$TMP_EX/squashfs-root/usr/bin/translate-cli" \

@@ -320,6 +320,15 @@ class DaemonClient {
           body: {'to': ?to, 'engine': ?engine},
         ),
       );
+  /// `captureOnly` ile yakalanmış görüntüdeki metin.
+  Future<String> ocrText(String image) async =>
+      (await _request(
+            'POST',
+            '/ocr-translate',
+            body: {'image': image, 'textOnly': true},
+            timeout: const Duration(seconds: 130),
+          ))['text']
+          as String;
   Future<Translation> ocr({String? to, String? engine}) async =>
       Translation.fromJson(
         await _request(

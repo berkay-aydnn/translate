@@ -408,7 +408,7 @@ function applyAcceptedDiffs(label, jsVal, rustVal) {
     const jd = js.plugins.find((p) => p.name === 'dictionary');
     const i = rust.plugins.findIndex((p) => p.name === 'dictionary');
     assert.equal(jd?.description, 'Tek kelimelik seçimlerde kelime türü ve eş anlamlılarını gösterir (yalnız çevrimiçi).');
-    assert.equal(rust.plugins[i]?.description, 'Bu sürümde kullanılamıyor: çevrimiçi sağlayıcılar sözlük verisi sunmuyor.');
+    assert.equal(rust.plugins[i]?.description, 'Tek kelime çevirince karşılıklarını türleriyle gösterir (İngilizce ↔ Türkçe, çevrimdışı). Kaynak: Wiktionary, CC BY-SA 4.0.');
     rust.plugins = rust.plugins.map((p, k) => (k === i ? { ...p, description: jd.description } : p));
   }
   if ('deeplApiKey' in js) {

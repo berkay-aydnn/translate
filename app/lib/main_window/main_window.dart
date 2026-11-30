@@ -581,7 +581,7 @@ class _MainWindowState extends State<MainWindow> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     SelectableText(result.translation, style: const TextStyle(fontSize: 17, height: 1.45)),
-                                    if (result.dictionary.isNotEmpty) DictionaryView(groups: result.dictionary),
+                                    if (result.dictionary.isNotEmpty) DictionaryView(groups: result.dictionary, onCopy: _copy),
                                   ],
                                 ),
                               ),
@@ -848,8 +848,6 @@ class _MainWindowState extends State<MainWindow> {
     );
   }
 
-  static const _upcomingPlugins = {'dictionary'};
-
   static const _pluginMeta = {
     'dictionary': ('Sözlük modu', Icons.menu_book_outlined),
     'tray': ('Sistem tepsisi', Icons.widgets_outlined),
@@ -889,7 +887,6 @@ class _MainWindowState extends State<MainWindow> {
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Text(_pluginMeta[plugin.name]?.$1 ?? plugin.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                                if (_upcomingPlugins.contains(plugin.name)) _tag('Yakında', color: AppTheme.offline),
                               ],
                             ),
                             const SizedBox(height: 2),
@@ -899,8 +896,7 @@ class _MainWindowState extends State<MainWindow> {
                       ),
                       Switch(
                         value: plugin.enabled,
-                        // Kullanılamayan eklenti açılamaz; açık kaldıysa kapatılabilir.
-                        onChanged: _pluginActions.contains(plugin.name) || (_upcomingPlugins.contains(plugin.name) && !plugin.enabled)
+                        onChanged: _pluginActions.contains(plugin.name)
                             ? null
                             : (value) => _changePlugin(plugin, {'enabled': value}),
                       ),

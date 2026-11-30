@@ -1,0 +1,9 @@
+en-tr.tsv ve tr-en.tsv, Wiktionary verisinden türetilmiştir.
+
+Kaynak : Türkçe Vikisözlük (https://tr.wiktionary.org) ve İngilizce Wiktionary (https://en.wiktionary.org),
+         https://kaikki.org üzerinden Wiktextract ile çıkarılmış (Tatu Ylonen).
+Yazarlar: Vikisözlük / Wiktionary katkıcıları.
+Lisans : Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0)
+         https://creativecommons.org/licenses/by-sa/4.0/
+Değişiklik: kısa karşılıklar seçildi, tanım cümleleri ve nadir karşılıklar çıkarıldı, iki kaynak birleştirildi
+         (scripts/build-dictionary.py). Programın geri kalanı MIT lisanslıdır; bu iki dosya CC BY-SA 4.0 kalır.
