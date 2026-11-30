@@ -4,6 +4,7 @@ import 'package:translate_app/api/daemon_client.dart';
 import 'package:translate_app/main_window/settings.dart';
 
 const _missing = 'Anahtar girilmedi: çeviriler çevrimdışı yapılır';
+const _required = 'Anahtar girilmedi: çevrimiçi motor için anahtar gerekli';
 
 Json _json([Json extra = const {}]) => {
   'targetLanguage': 'tr',
@@ -97,6 +98,21 @@ void main() {
     expect(_field('googleApiKey'), findsNothing);
     expect(_field('deeplApiKey'), findsOneWidget);
     expect(find.text(_missing), findsNothing);
+  });
+
+  testWidgets('Anahtar bilgisi motor moduna göre değişir', (tester) async {
+    await _pump(tester, _new({'engine': 'online'}));
+    expect(find.text(_required), findsOneWidget);
+    expect(find.text(_missing), findsNothing);
+
+    await tester.tap(find.text('Otomatik'));
+    await tester.pump();
+    expect(find.text(_missing), findsOneWidget);
+    expect(find.text(_required), findsNothing);
+
+    await tester.tap(find.text('Çevrimiçi'));
+    await tester.pump();
+    expect(find.text(_required), findsOneWidget);
   });
 
   testWidgets('Yalnız girilen anahtar gönderilir', (tester) async {

@@ -174,6 +174,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final key = google ? 'googleApiKey' : 'deeplApiKey';
     final saved = google ? config.hasGoogleApiKey! : config.hasDeeplApiKey;
     final missing = _draft[key]?.trim().isEmpty ?? !saved;
+    final onlineOnly = (_draft['engine'] ?? config.engine) == 'online';
     return [
       _row(
         google ? 'Google Cloud API anahtarı' : 'DeepL API anahtarı',
@@ -196,7 +197,10 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         width: 260,
       ),
-      if (missing) _notice('Anahtar girilmedi: çeviriler çevrimdışı yapılır'),
+      if (missing)
+        _notice(onlineOnly
+            ? 'Anahtar girilmedi: çevrimiçi motor için anahtar gerekli'
+            : 'Anahtar girilmedi: çeviriler çevrimdışı yapılır'),
     ];
   }
 
@@ -295,7 +299,8 @@ class _SettingsPageState extends State<SettingsPage> {
         padding: const EdgeInsets.all(16),
         child: Row(
           children: [
-            stat('Bağlantı', status.online ? 'Çevrimiçi' : 'Çevrimdışı', color: status.online ? AppTheme.online : AppTheme.offline),
+            // Anahtar yokken ya da yerel motorda da false: internet bağlantısını göstermez.
+            stat('Çevrimiçi çeviri', status.online ? 'Hazır' : 'Kullanılmıyor', color: status.online ? AppTheme.online : AppTheme.offline),
             stat('Daemon belleği', '${status.memoryMB} MB'),
             stat('Yerel model', status.models.isEmpty ? 'Yüklü değil' : status.models.join(', ')),
             stat('Sürüm', status.version),

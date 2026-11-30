@@ -2,12 +2,13 @@
 //!
 //! <https://docs.cloud.google.com/translate/docs/reference/rest/v2/translate>
 //! Anahtar URL'ye yazılmaz, `X-goog-api-key` başlığıyla gönderilir.
-use super::{google::network_error, OnlineResult};
+use super::{network_error, OnlineResult, SERVER_ERROR};
 use crate::{error::{AppError, Result}, http::HttpClient};
 use serde_json::{json, Value};
 use std::time::Duration;
 
 const ENDPOINT: &str = "https://translation.googleapis.com/language/translate/v2";
+const ACCESS_DENIED: &str = "Erişim reddedildi: anahtarı, Cloud Translation API’sini ve faturalandırmayı kontrol edin";
 
 pub fn translate(http: &dyn HttpClient, text: &str, from: &str, to: &str, api_key: &str, timeout_ms: u64) -> Result<OnlineResult> {
     if api_key.is_empty() {
@@ -40,9 +41,15 @@ pub fn translate(http: &dyn HttpClient, text: &str, from: &str, to: &str, api_ke
         let code = match status {
             429 => "rate_limited",
             400 | 403 => error_code(status, &res.json().unwrap_or_default()),
+            500.. => SERVER_ERROR,
             _ => "online_failed",
         };
-        return Err(AppError::new(502, code, format!("Google Cloud çeviri isteği başarısız (HTTP {status})")));
+        let message = match code {
+            "invalid_api_key" => "Google Cloud API anahtarı geçersiz".to_string(),
+            "access_denied" => ACCESS_DENIED.to_string(),
+            _ => format!("Google Cloud çeviri isteği başarısız (HTTP {status})"),
+        };
+        return Err(AppError::new(502, code, message));
     }
 
     let data = res.json().map_err(redact)?;
@@ -56,7 +63,6 @@ pub fn translate(http: &dyn HttpClient, text: &str, from: &str, to: &str, api_ke
         translation: translation.to_string(),
         from: detected.map_or(from, from_google).to_string(),
         to: to.to_string(),
-        dictionary: Vec::new(),
         provider: "google",
     })
 }
@@ -89,17 +95,18 @@ fn error_code(status: u16, body: &Value) -> &'static str {
     // dailyLimitExceeded, userRateLimitExceeded, RATE_LIMIT_EXCEEDED, quotaExceeded …
     // "dailyLimitExceededUnreg" kota değil, kimliksiz (anahtarsız) istek demektir.
     let quota = |r: &String| (r.contains("limit") || r.contains("quota")) && !r.ends_with("unreg");
-    // API_KEY_INVALID, API_KEY_*_BLOCKED, keyInvalid, keyExpired, SERVICE_DISABLED, accessNotConfigured …
-    let key = |r: &String| {
-        r.starts_with("api_key_")
-            || r.starts_with("key")
-            || ["service_disabled", "accessnotconfigured", "billing_disabled", "forbidden"].contains(&r.as_str())
+    let invalid = |r: &String| ["api_key_invalid", "api_key_expired", "keyinvalid", "keyexpired"].contains(&r.as_str());
+    // API_KEY_*_BLOCKED, SERVICE_DISABLED, accessNotConfigured, BILLING_DISABLED …: anahtar tanınıyor, erişim yok.
+    let access = |r: &String| {
+        r.starts_with("api_key_") || ["service_disabled", "accessnotconfigured", "billing_disabled", "forbidden"].contains(&r.as_str())
     };
     if reasons.iter().any(quota) {
         "quota_exceeded"
-    } else if status == 403 || reasons.iter().any(key) {
-        // Nedeni tanınmayan 403 de yetki sorunudur; tanınmayan 400 (ör. desteklenmeyen dil) değildir.
+    } else if reasons.iter().any(invalid) {
         "invalid_api_key"
+    } else if status == 403 || reasons.iter().any(access) {
+        // Nedeni tanınmayan 403 de erişim sorunudur; tanınmayan 400 (ör. desteklenmeyen dil) değildir.
+        "access_denied"
     } else {
         "online_failed"
     }
@@ -108,7 +115,7 @@ fn error_code(status: u16, body: &Value) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::online::google::{tests::FakeHttp, NETWORK_ERROR};
+    use crate::online::{fake::FakeHttp, NETWORK_ERROR};
 
     const KEY: &str = "AIza-gizli-1234";
 
@@ -121,7 +128,6 @@ mod tests {
         let http = ok(json!({"translatedText": "Tom's \"book\"", "detectedSourceLanguage": "tr"}));
         let r = translate(&http, "a&b", "auto", "en", KEY, 99).unwrap();
         assert_eq!((r.translation.as_str(), r.from.as_str(), r.to.as_str(), r.provider), ("Tom's \"book\"", "tr", "en", "google"));
-        assert!(r.dictionary.is_empty());
         let c = http.calls.lock().unwrap()[0].clone();
         assert_eq!((c.method.as_str(), c.url.as_str()), ("POST", ENDPOINT));
         assert_eq!(c.headers[0], ("X-goog-api-key".into(), KEY.into()));
@@ -157,23 +163,31 @@ mod tests {
             (400, errors("keyExpired"), "invalid_api_key"),
             (400, errors("invalid"), "online_failed"),
             (400, json!({}), "online_failed"),
-            (403, details("SERVICE_DISABLED"), "invalid_api_key"),
-            (403, details("API_KEY_SERVICE_BLOCKED"), "invalid_api_key"),
-            (403, errors("dailyLimitExceededUnreg"), "invalid_api_key"),
-            (403, json!({}), "invalid_api_key"),
+            (403, details("SERVICE_DISABLED"), "access_denied"),
+            (403, details("API_KEY_SERVICE_BLOCKED"), "access_denied"),
+            (403, errors("dailyLimitExceededUnreg"), "access_denied"),
+            (403, json!({}), "access_denied"),
+            (403, details("BILLING_DISABLED"), "access_denied"),
+            (403, errors("keyInvalid"), "invalid_api_key"),
+            (400, details("BILLING_DISABLED"), "access_denied"),
             (403, errors("dailyLimitExceeded"), "quota_exceeded"),
             (403, errors("userRateLimitExceeded"), "quota_exceeded"),
             (403, details("RATE_LIMIT_EXCEEDED"), "quota_exceeded"),
             (429, json!({}), "rate_limited"),
-            (500, json!({}), "online_failed"),
+            (500, json!({}), SERVER_ERROR),
         ];
         for (status, body, code) in cases {
             let e = translate(&FakeHttp::reply(status, body.clone()), "x", "auto", "tr", KEY, 1).unwrap_err();
             assert_eq!((e.status, e.code.as_str()), (502, code), "{status} {body}");
-            assert_eq!(e.message, format!("Google Cloud çeviri isteği başarısız (HTTP {status})"));
+            let message = match code {
+                "invalid_api_key" => "Google Cloud API anahtarı geçersiz".to_string(),
+                "access_denied" => ACCESS_DENIED.to_string(),
+                _ => format!("Google Cloud çeviri isteği başarısız (HTTP {status})"),
+            };
+            assert_eq!(e.message, message);
         }
         let e = translate(&FakeHttp::new(|_| Ok((403, "<html>".into()))), "x", "auto", "tr", KEY, 1).unwrap_err();
-        assert_eq!(e.code, "invalid_api_key");
+        assert_eq!(e.code, "access_denied");
     }
 
     #[test]

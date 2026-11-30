@@ -2,16 +2,24 @@
 use crate::{
     error::{AppError, Result},
     events::EventBus,
-    jsonfile::{read_json, write_json_atomic},
+    jsonfile::read_json,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 use std::{
-    path::PathBuf,
-    sync::{Arc, Mutex},
+    fs, io,
+    io::Write as _,
+    os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
 };
 
 pub const DEFAULT_PORT: u16 = 47321;
+/// config.json API anahtarı taşır: yalnız sahibi okuyup yazabilir.
+const FILE_MODE: u32 = 0o600;
 
 const ENGINES: &[&str] = &["auto", "online", "offline"];
 const ONLINE_PROVIDERS: &[&str] = &["google", "deepl"];
@@ -25,6 +33,7 @@ pub struct ConfigData {
     pub engine: String,
     pub online_provider: String,
     pub deepl_api_key: String,
+    pub google_api_key: String,
     pub online_timeout_ms: u64,
     pub online_retry_after_seconds: u64,
     pub offline_idle_unload_seconds: u64,
@@ -40,6 +49,7 @@ fn default_config_data() -> ConfigData {
         engine: "auto".into(),
         online_provider: "google".into(),
         deepl_api_key: String::new(),
+        google_api_key: String::new(),
         online_timeout_ms: 3500,
         online_retry_after_seconds: 30,
         offline_idle_unload_seconds: 60,
@@ -119,6 +129,7 @@ struct CleanPatch {
     engine: Option<String>,
     online_provider: Option<String>,
     deepl_api_key: Option<String>,
+    google_api_key: Option<String>,
     online_timeout_ms: Option<u64>,
     online_retry_after_seconds: Option<u64>,
     offline_idle_unload_seconds: Option<u64>,
@@ -145,6 +156,9 @@ impl CleanPatch {
         }
         if let Some(v) = self.deepl_api_key {
             data.deepl_api_key = v;
+        }
+        if let Some(v) = self.google_api_key {
+            data.google_api_key = v;
         }
         if let Some(v) = self.online_timeout_ms {
             data.online_timeout_ms = v;
@@ -224,6 +238,12 @@ fn validate_entry(clean: &mut CleanPatch, key: &str, value: &Value) -> Result<()
                 .ok_or_else(|| config_error("deeplApiKey için string bekleniyordu"))?;
             clean.deepl_api_key = Some(s.trim().to_string());
         }
+        "googleApiKey" => {
+            let s = value
+                .as_str()
+                .ok_or_else(|| config_error("googleApiKey için string bekleniyordu"))?;
+            clean.google_api_key = Some(s.trim().to_string());
+        }
         "onlineTimeoutMs" => {
             let num = value
                 .as_number()
@@ -283,17 +303,57 @@ fn mask_api_key(key: &str) -> String {
 }
 
 fn build_public_view(cfg: &ConfigData) -> Value {
-    let has_key = !cfg.deepl_api_key.is_empty();
     let mut map = match serde_json::to_value(cfg) {
         Ok(Value::Object(m)) => m,
         _ => Map::new(),
     };
-    map.insert(
-        "deeplApiKey".into(),
-        Value::String(mask_api_key(&cfg.deepl_api_key)),
-    );
-    map.insert("hasDeeplApiKey".into(), Value::Bool(has_key));
+    for (field, flag, key) in [
+        ("deeplApiKey", "hasDeeplApiKey", &cfg.deepl_api_key),
+        ("googleApiKey", "hasGoogleApiKey", &cfg.google_api_key),
+    ] {
+        map.insert(field.into(), Value::String(mask_api_key(key)));
+        map.insert(flag.into(), Value::Bool(!key.is_empty()));
+    }
     Value::Object(map)
+}
+
+/// `jsonfile::write_json_atomic` ile aynı biçim; geçici dosya baştan 0600 açılır, anahtar hiçbir an
+/// başkalarınca okunamaz.
+fn write_private_json(file: &Path, data: &ConfigData) -> Result<()> {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let text = serde_json::to_string_pretty(data).map_err(io::Error::from)?;
+    let tmp = format!("{}.{}.{}.tmp", file.display(), std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed));
+    // Önceki bir çalışmadan kalan dosyanın izinleri devralınmasın.
+    let _ = fs::remove_file(&tmp);
+    let written = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(FILE_MODE)
+        .open(&tmp)
+        .and_then(|mut f| {
+            // umask sahibin iznini kısmış olabilir.
+            f.set_permissions(fs::Permissions::from_mode(FILE_MODE))?;
+            f.write_all((text + "\n").as_bytes())
+        })
+        .and_then(|()| fs::rename(&tmp, file));
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    Ok(written?)
+}
+
+/// Eski sürümlerin (ya da elle düzenlemenin) bıraktığı geniş izinleri daraltır. Okumadan önce çağrılır ki
+/// bozuk dosyanın yedeği de dar izinli kalsın.
+fn restrict_permissions(file: &Path) {
+    match fs::set_permissions(file, fs::Permissions::from_mode(FILE_MODE)) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => {
+            eprintln!("[uyarı] config.json izinleri daraltılamadı: {err}");
+        }
+        _ => {}
+    }
 }
 
 pub struct Config {
@@ -305,9 +365,10 @@ pub struct Config {
 impl Config {
     pub fn load(file: PathBuf, bus: Arc<EventBus>) -> Result<Self> {
         let mut data = default_config_data();
+        restrict_permissions(&file);
         match read_json(&file)? {
             None | Some(Value::Null) => {
-                write_json_atomic(&file, &data)?;
+                write_private_json(&file, &data)?;
             }
             Some(Value::Object(obj)) => {
                 // Elle düzenlenmiş dosyadaki hatalı alanlar tüm ayarları bozmasın: alan alan doğrula.
@@ -350,16 +411,16 @@ impl Config {
     pub fn update(&self, patch: &Value) -> Result<ConfigData> {
         let mut clean = validate_patch(patch)?;
         // UI maskelenmiş anahtarı geri gönderirse gerçek anahtarı ezmeyelim.
-        if let Some(ref key) = clean.deepl_api_key {
-            if key.starts_with("••••") {
-                clean.deepl_api_key = None;
+        for key in [&mut clean.deepl_api_key, &mut clean.google_api_key] {
+            if key.as_deref().is_some_and(|k| k.starts_with("••••")) {
+                *key = None;
             }
         }
         let (next, view) = {
             let mut guard = self.data.lock().unwrap();
             let mut next = guard.clone();
             clean.apply_to(&mut next);
-            write_json_atomic(&self.file, &next)?;
+            write_private_json(&self.file, &next)?;
             let view = build_public_view(&next);
             *guard = next.clone();
             (next, view)
@@ -392,6 +453,7 @@ mod tests {
         assert_eq!(d.engine, "auto");
         assert_eq!(d.online_provider, "google");
         assert_eq!(d.deepl_api_key, "");
+        assert_eq!(d.google_api_key, "");
         assert_eq!(d.online_timeout_ms, 3500);
         assert_eq!(d.online_retry_after_seconds, 30);
         assert_eq!(d.offline_idle_unload_seconds, 60);
@@ -524,12 +586,14 @@ mod tests {
                 "engine",
                 "onlineProvider",
                 "deeplApiKey",
+                "googleApiKey",
                 "onlineTimeoutMs",
                 "onlineRetryAfterSeconds",
                 "offlineIdleUnloadSeconds",
                 "historyLimit",
                 "popupCommand",
                 "hasDeeplApiKey",
+                "hasGoogleApiKey",
             ]
         );
 
@@ -539,6 +603,56 @@ mod tests {
         cfg.update(&json!({ "deeplApiKey": "" })).unwrap();
         assert_eq!(cfg.public_view()["deeplApiKey"], "");
         assert_eq!(cfg.public_view()["hasDeeplApiKey"], false);
+    }
+
+    fn mode(file: &Path) -> u32 {
+        fs::metadata(file).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn google_key_masked_and_masked_value_ignored() {
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("config.json");
+        let cfg = Config::load(file.clone(), make_bus()).unwrap();
+        assert_eq!(cfg.public_view()["googleApiKey"], "");
+        assert_eq!(cfg.public_view()["hasGoogleApiKey"], false);
+        cfg.update(&json!({ "googleApiKey": "  AIza-gizli-wxyz " })).unwrap();
+        assert_eq!(cfg.public_view()["googleApiKey"], "••••wxyz");
+        assert_eq!(cfg.public_view()["hasGoogleApiKey"], true);
+        assert_eq!(cfg.public_view()["hasDeeplApiKey"], false);
+        cfg.update(&json!({ "googleApiKey": "••••wxyz" })).unwrap();
+        assert_eq!(cfg.get().google_api_key, "AIza-gizli-wxyz");
+        assert_eq!(Config::load(file, make_bus()).unwrap().get().google_api_key, "AIza-gizli-wxyz");
+        let err = cfg.update(&json!({ "googleApiKey": 1 })).unwrap_err();
+        assert_eq!(err.message, "googleApiKey için string bekleniyordu");
+        cfg.update(&json!({ "googleApiKey": "" })).unwrap();
+        assert_eq!(cfg.public_view()["hasGoogleApiKey"], false);
+    }
+
+    #[test]
+    fn config_file_stays_private() {
+        let dir = tempdir().unwrap();
+        let file = dir.path().join("config.json");
+        let cfg = Config::load(file.clone(), make_bus()).unwrap();
+        assert_eq!(mode(&file), 0o600);
+        cfg.update(&json!({ "googleApiKey": "k" })).unwrap();
+        assert_eq!(mode(&file), 0o600);
+
+        // Eski sürümün 0644 yazdığı dosya (googleApiKey alanı yok) açılışta daraltılır.
+        fs::write(&file, r#"{"deeplApiKey":"eski:fx","engine":"offline"}"#).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        let cfg = Config::load(file.clone(), make_bus()).unwrap();
+        assert_eq!(mode(&file), 0o600);
+        assert_eq!((cfg.get().deepl_api_key.as_str(), cfg.get().google_api_key.as_str(), cfg.get().engine.as_str()), ("eski:fx", "", "offline"));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "geçici dosya kalmamalı");
+
+        // Bozuk dosyanın yedeği de dar izinli kalır.
+        fs::write(&file, "{bozuk").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        Config::load(file, make_bus()).unwrap();
+        for entry in fs::read_dir(dir.path()).unwrap() {
+            assert_eq!(mode(&entry.unwrap().path()), 0o600);
+        }
     }
 
     #[test]

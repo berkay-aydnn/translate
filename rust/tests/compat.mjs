@@ -44,6 +44,9 @@ export const ACCEPTED_DIFFS = {
   maxConnections: 'Rust sunucusu DoS koruması için 64 eşzamanlı bağlantı sınırıyla 503 busy döndürür; JS sınırsızdır.',
   bodyTooLarge: 'JS server.js >1MB gövdede req.destroy() çağrısını send(413) yazamadan yaptığı için soketi 0 baytla kapatır; Rust 413 too_large JSON yanıtını temiz biçimde iletir.',
   nullFromField: 'POST /v1/translate gövdesinde from:null gönderilince JS destructuring varsayılanı (from="auto") yalnız undefined için çalıştığından null metne dönüşür (503 no_pack); Rust from:null değerini to:null/engine:null ile tutarlı biçimde "auto" sayar.',
+  googleApiKey: 'Dağıtılan sürümde resmî olmayan Google uç noktası yok; Google Cloud kullanıcının anahtarıyla çalışır. Rust ayarlarında ve config görünümünde googleApiKey (deeplApiKey ardından) ile hasGoogleApiKey (en sonda) bulunur, JS\'te yoktur.',
+  statusOnline: 'Rust status.online, seçili sağlayıcının anahtarı yoksa ya da engine offline ise false döner (çevrimiçi çeviri yapılamaz); JS anahtarsız uç noktayı kullandığından true der.',
+  onlyRustNoApiKey: 'engine:"online" ve anahtar yokken Rust 400 no_api_key döner; JS anahtarsız uç noktaya istek atacağından yalnız Rust sınanır.',
   cliDaemonStart: 'ensureDaemon test edilmez; tüm uyumluluk testleri önceden başlatılmış daemon üstünden yürür.',
 };
 
@@ -378,9 +381,41 @@ function normalizeValue(val, home, opts = {}) {
 }
 
 /**
+ * ACCEPTED_DIFFS.googleApiKey ve statusOnline: farkın iki taraftaki tam değerini ve yerini doğrular,
+ * ardından yalnız o alanları eşitleyip kalan her şeyin birebir karşılaştırılmasını sağlar.
+ */
+function applyAcceptedDiffs(label, jsVal, rustVal) {
+  const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  if (!isObject(jsVal) || !isObject(rustVal)) return [jsVal, rustVal];
+  const js = { ...jsVal };
+  const rust = { ...rustVal };
+  if ('deeplApiKey' in js) {
+    const keys = Object.keys(rust);
+    assert.ok(!('googleApiKey' in js) && !('hasGoogleApiKey' in js), `${label}: JS googleApiKey alanı beklenmiyordu`);
+    assert.equal(keys[keys.indexOf('deeplApiKey') + 1], 'googleApiKey', `${label}: googleApiKey deeplApiKey ardından gelmeli`);
+    assert.strictEqual(rust.googleApiKey, '', `${label}: googleApiKey boş olmalı`);
+    delete rust.googleApiKey;
+    if ('hasDeeplApiKey' in js) {
+      assert.deepEqual(keys.slice(-2), ['hasDeeplApiKey', 'hasGoogleApiKey'], `${label}: hasGoogleApiKey en sonda olmalı`);
+      assert.strictEqual(rust.hasGoogleApiKey, false, `${label}: hasGoogleApiKey false olmalı`);
+      delete rust.hasGoogleApiKey;
+    } else {
+      assert.ok(!('hasGoogleApiKey' in rust), `${label}: diskte hasGoogleApiKey olmamalı`);
+    }
+  }
+  if ('offlineEngineLoaded' in js) {
+    assert.strictEqual(js.online, true, `${label}: JS online true bekleniyordu`);
+    assert.strictEqual(rust.online, false, `${label}: anahtar yokken Rust online false olmalı`);
+    js.online = rust.online = '<ONLINE>';
+  }
+  return [js, rust];
+}
+
+/**
  * İki JSON nesnesini derinlemesine karşılaştırır: tip, anahtar sırası ve değer birebir eşleşmeli.
  */
 function assertJsonCompat(label, jsVal, rustVal, pathStr = '$') {
+  if (pathStr === '$') [jsVal, rustVal] = applyAcceptedDiffs(label, jsVal, rustVal);
   assert.equal(typeof rustVal, typeof jsVal, `${label} ${pathStr}: tip farkı (js=${typeof jsVal}, rust=${typeof rustVal})`);
   if (jsVal === null || rustVal === null) {
     assert.equal(rustVal, jsVal, `${label} ${pathStr}: null farkı`);
@@ -583,6 +618,19 @@ async function runCompatSuite() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ deeplApiKey: '' }),
       });
+      // Google Cloud anahtarı (yalnız Rust): maskeleme, maskeli değeri yok sayma, 0600
+      const rustCfgFile = path.join(rustD.home, 'config', 'config.json');
+      const patchRust = (body) => rawHttp(rustD.port, 'PATCH', '/v1/config', { body: JSON.stringify(body) });
+      for (const googleApiKey of ['AIza-gizli-wxyz', '••••wxyz']) {
+        const r = await patchRust({ googleApiKey });
+        assert.equal(r.status, 200);
+        assert.equal(r.json.googleApiKey, '••••wxyz');
+        assert.equal(r.json.hasGoogleApiKey, true);
+        assert.equal(JSON.parse(fs.readFileSync(rustCfgFile, 'utf8')).googleApiKey, 'AIza-gizli-wxyz');
+        assert.equal(fs.statSync(rustCfgFile).mode & 0o777, 0o600, 'config.json 0600 olmalı');
+      }
+      assert.equal((await patchRust({ googleApiKey: '' })).json.hasGoogleApiKey, false);
+
       // Boş gövde PATCH
       await compareApi(jsD, rustD, 'PATCH /config empty body', 'PATCH', '/v1/config');
 
@@ -616,6 +664,11 @@ async function runCompatSuite() {
       await compareApi(jsD, rustD, 'translate too_long UTF-16 emoji', 'POST', '/v1/translate', { body: JSON.stringify({ text: `${'😀'.repeat(10000)}a`, engine: 'offline' }) });
       await compareApi(jsD, rustD, 'translate bad engine', 'POST', '/v1/translate', { body: JSON.stringify({ text: 'hi', engine: 'fast' }) });
       await compareApi(jsD, rustD, 'translate no_pack', 'POST', '/v1/translate', { body: JSON.stringify({ text: 'Bonjour', from: 'fr', to: 'de', engine: 'offline' }) });
+
+      // Bkz. ACCEPTED_DIFFS.onlyRustNoApiKey (anahtar yok → ağa çıkılmaz)
+      const noKey = await rawHttp(rustD.port, 'POST', '/v1/translate', { body: JSON.stringify({ text: 'hi', engine: 'online' }) });
+      assert.equal(noKey.status, 400);
+      assert.equal(noKey.json.error.code, 'no_api_key');
 
       // en → tr çeviri + SSE translation olayı + kısa cümle '- ' kontrolü
       const jIdx1 = jsSse.events.length;
