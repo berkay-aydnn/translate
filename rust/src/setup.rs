@@ -5,14 +5,14 @@
 use crate::{
     error::{AppError, Result},
     paths::Paths,
-    platform::{self, Output},
+    platform::Output,
+    shortcuts::{Desk, Id, Kind, Shortcut, CHANGE, GNOME_SCHEMA, QUERY},
 };
 use serde_json::Value;
 use std::{
     ffi::{OsStr, OsString},
     fs,
     io::Write,
-    os::unix::fs::PermissionsExt as _,
     path::{Path, PathBuf},
     thread,
     time::Duration,
@@ -22,17 +22,13 @@ const UNIT: &str = "translate.service";
 const SYSTEM_UNIT: &str = "/usr/lib/systemd/user/translate.service";
 /// setup'ın yazdığı servis dosyasının ilk satırı; `--remove` yalnız bunu taşıyan dosyayı siler.
 const UNIT_MARKER: &str = "# translate-cli setup tarafından yazıldı";
-const DESKTOP_MARKER: &str = "X-Translate-Setup=true";
-const POPUP_ID: &str = "dev.berkay.translate-popup.desktop";
+pub(crate) const DESKTOP_MARKER: &str = "X-Translate-Setup=true";
 const APP_ID: &str = "dev.berkay.translate_app.desktop";
-const ACTION: &str = "Seçimi Çevir";
 const RULE: &str = "translate-popup";
 /// Eski Node kurulumundan kenara alınan dosyaların eki.
 const NODE_BACKUP: &str = "node-yedek";
 /// Değiştirilmeden önce kopyalanan dosyaların eki.
 const BACKUP: &str = "translate-yedek";
-const GNOME_SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys";
-const GNOME_KEY: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/translate/";
 const KWIN_KEYS: [(&str, &str); 15] = [
     ("Description", "Çeviri Popup"),
     ("title", "Çeviri Popup"),
@@ -51,91 +47,78 @@ const KWIN_KEYS: [(&str, &str); 15] = [
     ("noborderrule", "2"),
 ];
 
-const QUERY: Duration = Duration::from_secs(10);
-const CHANGE: Duration = Duration::from_secs(20);
-
 const USAGE: &str = "Kullanım:
-  translate-cli setup [--shortcut Alt+Q] [--no-service] [--no-shortcut] [--dry-run]
+  translate-cli setup [--shortcut Alt+Q] [--ocr-shortcut Alt+Shift+Q] [--no-service] [--no-shortcut] [--dry-run]
   translate-cli setup --remove [--no-service] [--no-shortcut] [--dry-run]
 ";
 
 #[derive(Debug, Clone, PartialEq)]
 struct Options {
-    shortcut: Shortcut,
+    /// Verilmezse var olan kısayol korunur, hiç atanmamışsa varsayılan atanır.
+    shortcut: Option<Shortcut>,
+    ocr_shortcut: Option<Shortcut>,
     service: bool,
     keys: bool,
     dry_run: bool,
     remove: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-struct Shortcut {
-    text: String,
-    /// Qt tuş kodu (değiştiriciler | tuş).
-    qt: u32,
-    /// GNOME biçimi, ör. `<Super><Alt>t`.
-    gnome: String,
-}
-
 fn fail(message: impl Into<String>) -> AppError {
     AppError::new(500, "error", message)
 }
 
-fn parse_shortcut(text: &str) -> Result<Shortcut> {
-    let invalid = || fail(format!("Geçersiz kısayol: {text} (ör. Alt+Q, Ctrl+Alt+Y, Meta+F2)"));
-    let (mut qt, mut gnome, mut key) = (0u32, String::new(), None);
-    for part in text.split('+') {
-        let lower = part.to_lowercase();
-        let modifier = match lower.as_str() {
-            "meta" | "super" | "win" => Some((0x1000_0000, "<Super>")),
-            "ctrl" | "control" => Some((0x0400_0000, "<Control>")),
-            "alt" => Some((0x0800_0000, "<Alt>")),
-            "shift" => Some((0x0200_0000, "<Shift>")),
-            _ => None,
-        };
-        if let Some((bit, name)) = modifier {
-            qt |= bit;
-            gnome.push_str(name);
-            continue;
-        }
-        if key.is_some() {
-            return Err(invalid());
-        }
-        let function = lower.strip_prefix('f').and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=12).contains(n));
-        let mut chars = part.chars();
-        key = Some(match (lower.as_str(), function, chars.next(), chars.next()) {
-            ("space", ..) => (0x20, "space".to_string()),
-            (_, Some(n), ..) => (0x0100_0030 + n - 1, format!("F{n}")),
-            (_, None, Some(c), None) if c.is_ascii_graphic() => (u32::from(c.to_ascii_uppercase()), lower.clone()),
-            _ => return Err(invalid()),
-        });
-    }
-    let (code, name) = key.ok_or_else(invalid)?;
-    gnome.push_str(&name);
-    Ok(Shortcut { text: text.to_string(), qt: qt | code, gnome })
-}
-
 fn parse_options(args: &[&str]) -> Result<Options> {
-    let mut shortcut = None;
-    let mut o = Options { shortcut: parse_shortcut("Alt+Q")?, service: true, keys: true, dry_run: false, remove: false };
+    let mut o = Options { shortcut: None, ocr_shortcut: None, service: true, keys: true, dry_run: false, remove: false };
     let mut it = args.iter();
     while let Some(&arg) = it.next() {
-        match arg {
-            "--shortcut" => shortcut = Some(*it.next().ok_or_else(|| fail("--shortcut bir değer ister (ör. Alt+Q)"))?),
-            "--no-service" => o.service = false,
-            "--no-shortcut" => o.keys = false,
-            "--dry-run" => o.dry_run = true,
-            "--remove" => o.remove = true,
-            other => match other.strip_prefix("--shortcut=") {
-                Some(v) => shortcut = Some(v),
-                None => return Err(fail(format!("Bilinmeyen seçenek: setup {other}\n{USAGE}"))),
-            },
+        let (name, inline) = arg.split_once('=').map_or((arg, None), |(n, v)| (n, Some(v)));
+        match (name, inline) {
+            ("--shortcut" | "--ocr-shortcut", _) => {
+                let value = inline.or_else(|| it.next().copied());
+                let value = value.ok_or_else(|| fail(format!("{name} bir değer ister (ör. Alt+Q)")))?;
+                let parsed = Some(Shortcut::parse(value)?.validate()?);
+                if name == "--shortcut" {
+                    o.shortcut = parsed;
+                } else {
+                    o.ocr_shortcut = parsed;
+                }
+            }
+            ("--no-service", None) => o.service = false,
+            ("--no-shortcut", None) => o.keys = false,
+            ("--dry-run", None) => o.dry_run = true,
+            ("--remove", None) => o.remove = true,
+            _ => return Err(fail(format!("Bilinmeyen seçenek: setup {arg}\n{USAGE}"))),
         }
     }
-    if let Some(s) = shortcut {
-        o.shortcut = parse_shortcut(s)?;
-    }
     Ok(o)
+}
+
+/// APPIMAGE başka bir AppImage'dan (ör. uçbirim) miras kalmış olabilir: exe onun bağlama dizininde olmalı.
+fn own_appimage<'a>(exe: &Path, appimage: Option<&'a (PathBuf, PathBuf)>) -> Option<&'a Path> {
+    let (image, dir) = appimage?;
+    exe.starts_with(dir).then_some(image.as_path())
+}
+
+/// Çalışan daemon'un masaüstü; ortam değişkenleri setup ile aynı yorumlanır.
+pub(crate) fn daemon_desk(paths: &Paths) -> Desk {
+    let no = || false;
+    let mut desk = match Ctx::from_process(paths.clone(), &no, &|| {}) {
+        Ok(ctx) => ctx.desk(),
+        // HOME yoksa kısayollar yönetilemez.
+        Err(_) => Desk {
+            path: OsString::new(),
+            desktop: String::new(),
+            config_home: PathBuf::new(),
+            data_home: PathBuf::new(),
+            cli: "translate-cli".into(),
+            state_file: paths.config_dir.join("shortcuts.json"),
+        },
+    };
+    // Paket güncellenince çalışan ikilinin yolu "… (deleted)" olur; kısayol yeni dosyayı çalıştırmalı.
+    if let Some(path) = desk.cli.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        desk.cli = path.into();
+    }
+    desk
 }
 
 /// Kurulumun dış dünyası.
@@ -157,6 +140,22 @@ pub(crate) struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
+    /// Servisin ve kısayolun çalıştıracağı kalıcı yol.
+    fn cli_path(&self) -> PathBuf {
+        own_appimage(&self.exe, self.appimage.as_ref()).unwrap_or(&self.exe).to_path_buf()
+    }
+
+    fn desk(&self) -> Desk {
+        Desk {
+            path: self.path.clone(),
+            desktop: self.desktop.clone(),
+            config_home: self.config_home.clone(),
+            data_home: self.data_home.clone(),
+            cli: self.cli_path(),
+            state_file: self.paths.config_dir.join("shortcuts.json"),
+        }
+    }
+
     pub(crate) fn from_process(
         paths: Paths,
         daemon_running: &'a dyn Fn() -> bool,
@@ -192,7 +191,7 @@ pub(crate) fn run(args: &[&str], ctx: Ctx<'_>, out: &mut dyn Write) -> Result<i3
         return Ok(0);
     }
     let options = parse_options(args)?;
-    let mut setup = Setup { ctx, options, out };
+    let mut setup = Setup { desk: ctx.desk(), ctx, options, out };
     if setup.options.remove {
         setup.remove_all()?;
     } else {
@@ -278,7 +277,7 @@ fn systemd_quote(path: &Path) -> Result<String> {
 }
 
 /// .desktop `Exec` alanındaki program yolu (önce Exec tırnaklaması, sonra dize kaçışı).
-fn desktop_quote(path: &Path) -> Result<String> {
+pub(crate) fn desktop_quote(path: &Path) -> Result<String> {
     let s = path_text(path)?.replace('%', "%%");
     if plain(&s.replace('%', "")) {
         return Ok(s);
@@ -294,30 +293,31 @@ fn desktop_quote(path: &Path) -> Result<String> {
     Ok(quoted.replace('\\', "\\\\"))
 }
 
-fn shell_quote(path: &Path) -> Result<String> {
+pub(crate) fn shell_quote(path: &Path) -> Result<String> {
     let s = path_text(path)?;
     Ok(if plain(s) { s.to_string() } else { format!("'{}'", s.replace('\'', "'\\''")) })
 }
 
 /// `gsettings get` çıktısındaki dize tırnaklarını soyar.
-fn unquote(s: &str) -> &str {
+pub(crate) fn unquote(s: &str) -> &str {
     let s = s.trim();
     ['\'', '"'].iter().find_map(|&q| s.strip_prefix(q)?.strip_suffix(q)).unwrap_or(s)
 }
 
 /// GVariant dize listesi (`@as []`, `['a', 'b']`).
-fn gnome_list(s: &str) -> Vec<&str> {
+pub(crate) fn gnome_list(s: &str) -> Vec<&str> {
     let s = s.trim().trim_start_matches("@as").trim();
     let s = s.strip_prefix('[').and_then(|s| s.strip_suffix(']')).unwrap_or(s);
     s.split(',').map(unquote).filter(|s| !s.is_empty()).collect()
 }
 
-fn gnome_value(list: &[&str]) -> String {
+pub(crate) fn gnome_value(list: &[&str]) -> String {
     format!("[{}]", list.iter().map(|p| format!("'{p}'")).collect::<Vec<_>>().join(", "))
 }
 
 struct Setup<'a, 'o> {
     ctx: Ctx<'a>,
+    desk: Desk,
     options: Options,
     out: &'o mut dyn Write,
 }
@@ -346,16 +346,12 @@ impl Setup<'_, '_> {
     // ── komutlar ──
 
     fn tool(&self, name: &str) -> Option<PathBuf> {
-        std::env::split_paths(&self.ctx.path)
-            .filter(|d| d.is_absolute())
-            .map(|d| d.join(name))
-            .find(|p| p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
+        self.desk.tool(name)
     }
 
     /// Salt okunur ya da başarısızlığı önemsiz çağrı. Araç yoksa `None`.
     fn call(&self, name: &str, args: &[&str], timeout: Duration) -> Option<Output> {
-        let tool = self.tool(name)?;
-        platform::run(tool.to_str()?, args, timeout, None).ok().flatten()
+        self.desk.call(name, args, timeout)
     }
 
     fn ok(&self, name: &str, args: &[&str]) -> bool {
@@ -463,14 +459,7 @@ impl Setup<'_, '_> {
     }
 
     fn appimage(&self) -> Option<&Path> {
-        // APPIMAGE başka bir AppImage'dan (ör. uçbirim) miras kalmış olabilir: exe onun bağlama dizininde olmalı.
-        let (image, dir) = self.ctx.appimage.as_ref()?;
-        self.ctx.exe.starts_with(dir).then_some(image.as_path())
-    }
-
-    /// Servisin ve kısayolun çalıştıracağı kalıcı yol.
-    fn cli_path(&self) -> PathBuf {
-        self.appimage().unwrap_or(&self.ctx.exe).to_path_buf()
+        own_appimage(&self.ctx.exe, self.ctx.appimage.as_ref())
     }
 
     fn packaged(&self) -> bool {
@@ -483,7 +472,7 @@ impl Setup<'_, '_> {
     // ── kurulum ──
 
     fn install(&mut self) -> Result<()> {
-        let cli = self.cli_path();
+        let cli = self.desk.cli.clone();
         path_text(&cli)?;
         self.requirements();
         let packaged = self.packaged();
@@ -495,7 +484,7 @@ impl Setup<'_, '_> {
         }
         self.install_launcher(&cli, packaged)?;
         if self.options.keys {
-            self.install_shortcut(&cli)?;
+            self.install_shortcuts(&cli)?;
         }
         if self.options.dry_run {
             self.say("Dry-run: hiçbir şey değiştirilmedi.");
@@ -503,7 +492,16 @@ impl Setup<'_, '_> {
         }
         self.say("Kurulum tamam.");
         if self.options.keys {
-            self.emit(&format!("   Kısayol: {}  →  bir metin seçip basın", self.options.shortcut.text));
+            for id in Id::ALL {
+                let keys = self.desk.keys(id).unwrap_or_default();
+                if keys.is_empty() {
+                    continue;
+                }
+                self.emit(&match id {
+                    Id::Popup => format!("   Kısayol: {keys}  →  bir metin seçip basın"),
+                    Id::Ocr => format!("   Ekrandan çeviri: {keys}  (uygulamada Eklentiler'den açılır)"),
+                });
+            }
         }
         self.emit("   Durum:   translate-cli status   ·   Günlük: journalctl --user -u translate -f");
         if !self.has_packs() {
@@ -552,7 +550,7 @@ impl Setup<'_, '_> {
         }
         // Eski kurulumun başlatıcıları taşınan CLI'ı çağırır.
         let old_cli = cli.to_string_lossy().into_owned();
-        for id in [POPUP_ID, APP_ID] {
+        for id in [Id::Popup.desktop_id(), APP_ID] {
             let file = self.desktop_file(id);
             let text = read(&file);
             if text.contains(&old_cli) && !text.contains(DESKTOP_MARKER) {
@@ -661,62 +659,103 @@ impl Setup<'_, '_> {
         Ok(())
     }
 
-    fn install_shortcut(&mut self, cli: &Path) -> Result<()> {
-        let popup = format!(
-            "[Desktop Entry]\nType=Application\nName={ACTION}\nComment=Seçili metni çevirip popup gösterir\n\
-             Exec={} popup\nIcon=accessories-dictionary\nNoDisplay=true\nStartupNotify=false\n\
-             X-KDE-GlobalAccel-CommandShortcut=true\n{DESKTOP_MARKER}\n",
-            desktop_quote(cli)?
-        );
-        self.write(&self.desktop_file(POPUP_ID), &popup)?;
-        if self.ctx.desktop.contains("KDE") && self.tool("kwriteconfig6").is_some() {
-            self.kde_shortcut()?;
-            self.kwin_rule()
-        } else if self.ctx.desktop.contains("GNOME") && self.tool("gsettings").is_some() {
-            self.gnome_shortcut(cli)
+    fn install_shortcuts(&mut self, cli: &Path) -> Result<()> {
+        for id in Id::ALL {
+            self.write(&self.desk.desktop_file(id), &id.desktop_entry(cli)?)?;
+        }
+        let kind = self.desk.kind();
+        if let Some(reason) = self.desk.unsupported() {
+            self.warn(if kind == Kind::Other { "Masaüstü tanınmadı." } else { &reason });
+            for id in Id::ALL {
+                let hint = self.desk.manual_hint(id);
+                self.warn(&format!("{} kısayolunu elle ekleyin; komut: {hint}", id.label()));
+            }
         } else {
-            let command = format!("{} popup", shell_quote(cli)?);
-            self.warn(&format!("Masaüstü tanınmadı. Kısayolu elle ekleyin; komut: {command}"));
-            Ok(())
+            if kind == Kind::Kde {
+                // kglobalaccel, .desktop servisini KService önbelleğinde görmeden kısayolu kabul etmez.
+                if !self.skip("kbuildsycoca6") {
+                    self.call("kbuildsycoca6", &[], CHANGE);
+                }
+            }
+            for id in Id::ALL {
+                self.install_shortcut(id)?;
+            }
         }
+        if kind == Kind::Kde && self.tool("kwriteconfig6").is_some() {
+            self.kwin_rule()?;
+        }
+        Ok(())
     }
 
-    fn kglobalaccel(&self, method: &[&str]) -> Option<Output> {
-        let mut args = vec!["--user", "call", "org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel"];
-        args.extend_from_slice(method);
-        self.call("busctl", &args, QUERY)
-    }
-
-    fn kde_shortcut(&mut self) -> Result<()> {
-        let shortcut = self.options.shortcut.clone();
-        self.say(&format!("KDE kısayolu atanıyor: {}", shortcut.text));
-        // kglobalaccel, .desktop servisini KService önbelleğinde görmeden kısayolu kabul etmez.
-        if !self.skip("kbuildsycoca6") {
-            self.call("kbuildsycoca6", &[], CHANGE);
+    fn install_shortcut(&mut self, id: Id) -> Result<()> {
+        let explicit = match id {
+            Id::Popup => self.options.shortcut.clone(),
+            Id::Ocr => self.options.ocr_shortcut.clone(),
+        };
+        let kde = self.desk.kind() == Kind::Kde;
+        let live = self.desk.keys(id);
+        let mut current = live.clone().unwrap_or_default();
+        if kde && current.is_empty() && (live.is_err() || !self.desk.remembered(id)) {
+            current = self.desk.kde_saved_keys(id).unwrap_or_default();
         }
-        let rc = self.ctx.config_home.join("kglobalshortcutsrc");
-        // Kaydımız zaten içindeyse dosya özgün hâlinde değildir.
-        if !read(&rc).contains(POPUP_ID) {
-            self.back_up(&rc)?;
-        }
-        if self.skip(&format!("kglobalaccel: {POPUP_ID} → {}", shortcut.text)) {
+        let shortcut = match explicit {
+            Some(s) => s,
+            // Kullanıcı kısayolu arayüzden ya da masaüstü ayarlarından kaldırmış.
+            None if current.is_empty() && self.desk.remembered(id) => return Ok(()),
+            None if current.is_empty() => Shortcut::parse(id.default_keys())?,
+            None => {
+                // Kullanıcının seçtiği kısayol korunur; yalnız GNOME'daki komut yolu yenilenir.
+                if !self.options.dry_run {
+                    self.desk.remember(id);
+                }
+                return if kde { Ok(()) } else { self.refresh_gnome(id) };
+            }
+        };
+        self.say(&format!("{} kısayolu atanıyor: {}", id.label(), shortcut.text));
+        let conflict = match self.desk.conflict(id, &shortcut) {
+            Err(_) if kde => self.desk.rc_conflict(id, &shortcut, &[]),
+            other => other?,
+        };
+        if let Some(c) = conflict {
+            self.warn(&c.message(&shortcut.text));
+            self.warn(&format!("{} kısayolu değiştirilmedi; uygulamanın ayarlarından atayabilirsiniz.", id.label()));
             return Ok(());
         }
-        let code = shortcut.qt.to_string();
-        let done = |o: Option<Output>| o.filter(|o| o.code == Some(0));
-        let registered = done(self.kglobalaccel(&["doRegister", "as", "4", POPUP_ID, "_launch", ACTION, ACTION])).is_some()
-            && done(self.kglobalaccel(&[
-                "setShortcutKeys", "asa(ai)u", "4", POPUP_ID, "_launch", ACTION, ACTION, "1", "1", &code, "2",
-            ]))
-            .is_some_and(|o| format!(" {} ", o.stdout.trim()).contains(&format!(" {code} ")));
-        if !registered {
-            let args = ["--file", "kglobalshortcutsrc", "--group", "services", "--group", POPUP_ID, "--key", "_launch"];
-            let mut args = args.to_vec();
-            args.push(&shortcut.text);
-            self.change("kwriteconfig6", &args)?;
-            self.warn("Kısayol hemen etkinleşmedi (başka bir eylem kullanıyor olabilir). Oturumu yeniden açın ya da");
-            self.warn("Sistem Ayarları → Klavye → Kısayollar → 'Seçimi Çevir' altından atayın.");
+        if let Some(w) = shortcut.warning() {
+            self.warn(&w);
         }
+        if kde {
+            self.kde_shortcut(id, &shortcut, live.is_ok())
+        } else {
+            self.gnome_shortcut(id, &shortcut)
+        }
+    }
+
+    fn kde_shortcut(&mut self, id: Id, shortcut: &Shortcut, live: bool) -> Result<()> {
+        let rc = self.ctx.config_home.join("kglobalshortcutsrc");
+        // Kaydımız zaten içindeyse dosya özgün hâlinde değildir.
+        if !Id::ALL.iter().any(|i| read(&rc).contains(i.desktop_id())) {
+            self.back_up(&rc)?;
+        }
+        if self.skip(&format!("kglobalaccel: {} → {}", id.desktop_id(), shortcut.text)) {
+            return Ok(());
+        }
+        if live {
+            if let Err(e) = self.desk.assign(id, Some(shortcut)) {
+                self.warn(&e.message);
+                self.warn(&format!("{} kısayolunu uygulamanın ayarlarından atayabilirsiniz.", id.label()));
+            }
+            return Ok(());
+        }
+        // Kısayol hizmetine ulaşılamıyor: sonraki oturumda okunacak dosyaya yazılır.
+        let group = id.desktop_id();
+        let args = ["--file", "kglobalshortcutsrc", "--group", "services", "--group", group, "--key", "_launch"];
+        let mut args = args.to_vec();
+        args.push(&shortcut.text);
+        self.change("kwriteconfig6", &args)?;
+        self.desk.remember(id);
+        self.warn("Kısayol hemen etkinleşmedi. Oturumu yeniden açın ya da");
+        self.warn(&format!("Sistem Ayarları → Klavye → Kısayollar → '{}' altından atayın.", id.action()));
         Ok(())
     }
 
@@ -766,35 +805,38 @@ impl Setup<'_, '_> {
         Ok(())
     }
 
-    fn gnome_shortcut(&mut self, cli: &Path) -> Result<()> {
-        let binding = self.options.shortcut.gnome.clone();
-        self.say(&format!("GNOME kısayolu atanıyor: {binding}"));
-        let list_text = self.output("gsettings", &["get", GNOME_SCHEMA, "custom-keybindings"])?;
-        let mut list = gnome_list(&list_text);
-        let schema = format!("{GNOME_SCHEMA}.custom-keybinding:{GNOME_KEY}");
-        let command = format!("{} popup", shell_quote(cli)?);
-        let mut writes: Vec<(&str, &str, String)> = Vec::new();
-        let mut previous = format!("custom-keybindings={list_text}\n");
-        if !list.contains(&GNOME_KEY) {
-            list.push(GNOME_KEY);
-            writes.push((GNOME_SCHEMA, "custom-keybindings", gnome_value(&list)));
-        }
-        for (key, value) in [("name", "Seçimi çevir"), ("command", command.as_str()), ("binding", binding.as_str())] {
-            let old = self.output("gsettings", &["get", &schema, key])?;
-            previous.push_str(&format!("{key}={old}\n"));
-            if unquote(&old) != value {
-                writes.push((&schema, key, value.to_string()));
-            }
-        }
+    fn gnome_shortcut(&mut self, id: Id, shortcut: &Shortcut) -> Result<()> {
+        let (writes, previous) = self.desk.gnome_plan(id, &shortcut.gnome)?;
         if writes.is_empty() {
             return Ok(());
         }
-        // dconf veritabanı ikili olduğu için değiştirilen değerler metin olarak saklanır.
-        let file = self.ctx.paths.config_dir.join("gnome-kisayol");
-        let next = backups(&file, BACKUP).1;
-        self.write(&next, &previous)?;
-        for (schema, key, value) in writes {
-            self.change("gsettings", &["set", schema, key, &value])?;
+        for (schema, key, _, value) in &writes {
+            self.skip(&format!("gsettings set {schema} {key} {value}"));
+        }
+        self.gnome_backup(&previous)?;
+        if !self.options.dry_run {
+            self.desk.gnome_commit(id, Some(shortcut), &writes)?;
+            self.desk.remember(id);
+        }
+        Ok(())
+    }
+
+    /// dconf veritabanı ikili olduğu için değiştirilen değerler metin olarak saklanır.
+    fn gnome_backup(&mut self, previous: &str) -> Result<()> {
+        let next = backups(&self.ctx.paths.config_dir.join("gnome-kisayol"), BACKUP).1;
+        self.write(&next, previous).map(drop)
+    }
+
+    /// Tuş birleşimine dokunmadan ad ve komutu günceller.
+    fn refresh_gnome(&mut self, id: Id) -> Result<()> {
+        let (mut writes, previous) = self.desk.gnome_plan(id, "")?;
+        writes.retain(|(_, key, ..)| matches!(*key, "name" | "command"));
+        if writes.is_empty() {
+            return Ok(());
+        }
+        self.gnome_backup(&previous)?;
+        for (schema, key, _, value) in writes {
+            self.change("gsettings", &["set", &schema, key, &value])?;
         }
         Ok(())
     }
@@ -830,9 +872,9 @@ impl Setup<'_, '_> {
                 self.restore(&cli)?;
             }
         }
-        for id in [POPUP_ID, APP_ID] {
+        for id in [Id::Popup.desktop_id(), Id::Ocr.desktop_id(), APP_ID] {
             let file = self.desktop_file(id);
-            if id == POPUP_ID && !self.options.keys {
+            if id != APP_ID && !self.options.keys {
                 continue;
             }
             let ours = read(&file).contains(DESKTOP_MARKER);
@@ -856,9 +898,12 @@ impl Setup<'_, '_> {
         if self.options.keys {
             if node_back {
                 self.say("Eski Node kurulumu geri kondu; kısayol ve KWin kuralı onun için korunuyor.");
+                self.remove_shortcuts(&[Id::Ocr])?; // eski sürümde yoktu
             } else {
-                self.remove_shortcut()?;
+                self.remove_shortcuts(&Id::ALL)?;
+                self.remove_kwin_rule()?;
             }
+            self.delete(&self.desk.state_file.clone())?;
         }
         if self.options.dry_run {
             self.say("Dry-run: hiçbir şey değiştirilmedi.");
@@ -903,36 +948,38 @@ impl Setup<'_, '_> {
         Ok(())
     }
 
-    fn remove_shortcut(&mut self) -> Result<()> {
+    fn remove_shortcuts(&mut self, ids: &[Id]) -> Result<()> {
         if self.tool("kwriteconfig6").is_some() && self.tool("kreadconfig6").is_some() {
             let shortcuts = self.ctx.config_home.join("kglobalshortcutsrc");
-            let recorded = read(&shortcuts).contains(POPUP_ID);
-            if recorded {
+            let recorded: Vec<Id> = ids.iter().copied().filter(|i| read(&shortcuts).contains(i.desktop_id())).collect();
+            if !recorded.is_empty() {
                 self.back_up(&shortcuts)?;
             }
-            // kglobalaccel kaydı dosyaya gecikmeli yazabilir; kayıt her durumda kaldırılır.
-            if !self.skip(&format!("kglobalaccel: {POPUP_ID} kaldırılacak")) {
-                self.kglobalaccel(&["setShortcutKeys", "asa(ai)u", "4", POPUP_ID, "_launch", ACTION, ACTION, "0", "2"]);
-                self.kglobalaccel(&["unregister", "ss", POPUP_ID, "_launch"]);
+            for id in ids {
+                // kglobalaccel kaydı dosyaya gecikmeli yazabilir; kayıt her durumda kaldırılır.
+                if !self.skip(&format!("kglobalaccel: {} kaldırılacak", id.desktop_id())) {
+                    self.desk.kde_forget(*id);
+                }
+            }
+            if !self.options.dry_run {
                 self.call("kbuildsycoca6", &[], CHANGE);
             }
-            if recorded {
+            for id in recorded {
+                let group = id.desktop_id();
                 self.try_change(
                     "kwriteconfig6",
-                    &["--file", "kglobalshortcutsrc", "--group", "services", "--group", POPUP_ID, "--key", "_launch", "--delete"],
+                    &["--file", "kglobalshortcutsrc", "--group", "services", "--group", group, "--key", "_launch", "--delete"],
                 );
             }
-            self.remove_kwin_rule()?;
         }
         if self.tool("gsettings").is_some() {
             let list_text = self.call("gsettings", &["get", GNOME_SCHEMA, "custom-keybindings"], QUERY);
             if let Some(o) = list_text.filter(|o| o.code == Some(0)) {
                 let mut list = gnome_list(&o.stdout);
-                if list.contains(&GNOME_KEY) {
-                    let file = self.ctx.paths.config_dir.join("gnome-kisayol");
-                    let next = backups(&file, BACKUP).1;
-                    self.write(&next, &format!("custom-keybindings={}\n", o.stdout.trim()))?;
-                    list.retain(|k| *k != GNOME_KEY);
+                let ours = |k: &&str| ids.iter().any(|i| i.gnome_key() == *k);
+                if list.iter().any(ours) {
+                    self.gnome_backup(&format!("custom-keybindings={}\n", o.stdout.trim()))?;
+                    list.retain(|k| !ours(k));
                     self.try_change("gsettings", &["set", GNOME_SCHEMA, "custom-keybindings", &gnome_value(&list)]);
                 }
             }
@@ -941,6 +988,9 @@ impl Setup<'_, '_> {
     }
 
     fn remove_kwin_rule(&mut self) -> Result<()> {
+        if self.tool("kwriteconfig6").is_none() || self.tool("kreadconfig6").is_none() {
+            return Ok(());
+        }
         let mut writes: Vec<Vec<String>> = Vec::new();
         let args = |group: &str, key: &str, value: &str| {
             ["--file", "kwinrulesrc", "--group", group, "--key", key, value].map(String::from).to_vec()
@@ -1017,7 +1067,7 @@ G="$group" K="$key" V="$value" D="$delete" awk '
         fn new(desktop: &'static str) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let root = dir.path().to_path_buf();
-            for sub in ["bin", "state", "home/.config", "home/.local/share"] {
+            for sub in ["bin", "state/kga", "home/.config", "home/.local/share"] {
                 fs::create_dir_all(root.join(sub)).unwrap();
             }
             let w = Self { dir, desktop, appimage: None, exe: root.join("opt/translate-cli"), stops: Cell::new(0) };
@@ -1041,18 +1091,13 @@ G="$group" K="$key" V="$value" D="$delete" awk '
             let config = |mode: &str| format!("CONF='{conf}'; MODE={mode}\n{KCONFIG}");
             w.fake("kreadconfig6", &config("read"));
             w.fake("kwriteconfig6", &format!("{logged}\n{}", config("write")));
-            w.fake("busctl", &format!("{logged}\ncase \"$*\" in *setShortcutKeys*) echo \"a(ai) 1 1 {} 0\";; esac", 0x0800_0051));
+            let state_dir = format!("S='{state}'\n");
+            w.fake("busctl", &(state_dir.clone() + include_str!("../tests/data/fake-busctl.sh")));
+            w.fake("gsettings", &(state_dir + include_str!("../tests/data/fake-gsettings.sh")));
+            std::os::unix::fs::symlink(w.at("state/log"), w.at("log")).unwrap();
             for name in ["kbuildsycoca6", "dbus-send", "qdbus6", "notify-send", "xclip"] {
                 w.fake(name, &logged);
             }
-            w.fake(
-                "gsettings",
-                &format!(
-                    "f='{state}/gs'\"$(printf '%s %s' \"$2\" \"$3\" | /usr/bin/tr '/' '_')\"\n\
-                     if [ \"$1\" = get ]; then /bin/cat \"$f\" 2>/dev/null || {{ [ \"$3\" = custom-keybindings ] && echo '@as []' || echo \"''\"; }}\n\
-                     else {logged}; printf '%s\\n' \"$4\" > \"$f\"; fi"
-                ),
-            );
             w
         }
 
@@ -1080,7 +1125,7 @@ G="$group" K="$key" V="$value" D="$delete" awk '
 
         fn log(&self) -> String {
             let text = read(&self.at("log"));
-            let _ = fs::remove_file(self.at("log"));
+            let _ = fs::remove_file(self.at("state/log"));
             text
         }
 
@@ -1121,7 +1166,7 @@ G="$group" K="$key" V="$value" D="$delete" awk '
                     if entry.file_type().unwrap().is_dir() {
                         map.insert(path.clone(), Vec::new());
                         walk(&path, map);
-                    } else {
+                    } else if path.file_name() != Some(OsStr::new("log")) {
                         map.insert(path.clone(), fs::read(&path).unwrap_or_default());
                     }
                 }
@@ -1147,6 +1192,9 @@ G="$group" K="$key" V="$value" D="$delete" awk '
 
     const UNIT_REL: &str = "home/.config/systemd/user/translate.service";
     const POPUP_REL: &str = "home/.local/share/applications/dev.berkay.translate-popup.desktop";
+    const OCR_REL: &str = "home/.local/share/applications/dev.berkay.translate-ocr.desktop";
+    const POPUP_KEYS: &str = "state/kga/dev.berkay.translate-popup.desktop";
+    const OCR_KEYS: &str = "state/kga/dev.berkay.translate-ocr.desktop";
     const APP_REL: &str = "home/.local/share/applications/dev.berkay.translate_app.desktop";
     const KWIN_REL: &str = "home/.config/kwinrulesrc";
     const OTHER_RULES: &str = "[General]\nOrder=abc,def\ncount=2\n[abc]\nDescription=Başka kural\nabove=true\n[def]\ntitle=x\n";
@@ -1155,15 +1203,10 @@ G="$group" K="$key" V="$value" D="$delete" awk '
     fn options_and_shortcuts() {
         let o = parse_options(&["--shortcut", "Ctrl+Alt+y", "--no-service", "--dry-run"]).unwrap();
         assert_eq!((o.service, o.keys, o.dry_run, o.remove), (false, true, true, false));
-        assert_eq!((o.shortcut.qt, o.shortcut.gnome.as_str()), (0x0C00_0059, "<Control><Alt>y"));
-        assert_eq!(parse_shortcut("Alt+Q").unwrap().qt, 0x0800_0051);
-        assert_eq!(parse_shortcut("Meta+F12").unwrap().qt, 0x1100_003B);
-        assert_eq!(parse_shortcut("Meta+F12").unwrap().gnome, "<Super>F12");
-        assert_eq!(parse_shortcut("Shift+Space").unwrap().qt, 0x0200_0020);
-        assert_eq!(parse_shortcut("Alt+F").unwrap().gnome, "<Alt>f");
-        for bad in ["", "Alt", "Alt+", "Alt+Q+W", "Alt+F13", "Alt+ş", "Hyper+Q"] {
-            assert!(parse_shortcut(bad).is_err(), "{bad}");
-        }
+        assert_eq!((o.shortcut.unwrap().text.as_str(), o.ocr_shortcut), ("Ctrl+Alt+Y", None));
+        let o = parse_options(&["--ocr-shortcut=Meta+F2"]).unwrap();
+        assert_eq!((o.shortcut, o.ocr_shortcut.unwrap().text.as_str()), (None, "Meta+F2"));
+        assert!(parse_options(&["--shortcut", "Shift+Q"]).is_err() && parse_options(&["--dry-run=1"]).is_err());
         assert!(parse_options(&["--shortcut"]).is_err());
         assert!(parse_options(&["--yanlis"]).is_err());
     }
@@ -1199,7 +1242,8 @@ G="$group" K="$key" V="$value" D="$delete" awk '
         assert_eq!(w.get("home/.config/kwinrulesrc.translate-yedek"), OTHER_RULES);
         assert_eq!(w.get("home/.config/kglobalshortcutsrc.translate-yedek"), "[kwin]\nx=y\n");
         let log = w.log();
-        for call in ["daemon-reload", "reenable translate.service", "restart --no-block translate.service", "setShortcutKeys", "dbus-send"] {
+        for call in ["daemon-reload", "reenable translate.service", "restart --no-block translate.service", "4 dev.berkay.translate-popup.desktop _launch Seçimi Çevir Seçimi Çevir 1 1 134217809 6",
+            "4 dev.berkay.translate-ocr.desktop _launch Ekrandan Çevir Ekrandan Çevir 1 1 167772241 6", "dbus-send"] {
             assert!(log.contains(call), "{call}\n{log}");
         }
         assert!(!log.contains("kwriteconfig6 --file kglobalshortcutsrc"), "{log}");
@@ -1210,13 +1254,14 @@ G="$group" K="$key" V="$value" D="$delete" awk '
         w.ok(&[]);
         assert_eq!(w.snapshot(), before);
         let log = w.log();
-        for call in ["daemon-reload", "--user enable", "reenable", "kwriteconfig6"] {
+        for call in ["daemon-reload", "--user enable", "reenable", "kwriteconfig6", "setShortcutKeys"] {
             assert!(!log.contains(call), "{call}\n{log}");
         }
         assert_eq!(w.stops.get(), 1, "çalışan servis durdurulmaz");
 
         w.ok(&["--remove"]);
-        assert!(!w.has(UNIT_REL) && !w.has(POPUP_REL));
+        assert!(!w.has(UNIT_REL) && !w.has(POPUP_REL) && !w.has(OCR_REL));
+        assert!(!w.has(POPUP_KEYS) && !w.has(OCR_KEYS) && !w.has("home/.config/translate/shortcuts.json"));
         let rules = w.get(KWIN_REL);
         assert!(rules.contains("Order=abc,def\n") && rules.contains("Description=Başka kural"), "{rules}");
         assert!(!rules.contains("Çeviri Popup") && !rules.contains("noborder"), "{rules}");
@@ -1227,15 +1272,50 @@ G="$group" K="$key" V="$value" D="$delete" awk '
     }
 
     #[test]
+    fn rerun_keeps_user_choice_and_taken_shortcuts_are_left_alone() {
+        let w = World::new("KDE");
+        w.put("state/foreign", "167772241|Yakala|spectacle|Spectacle\n"); // Alt+Shift+Q
+        let out = w.ok(&["--no-service"]);
+        assert!(out.contains("Alt+Shift+Q kısayolunu “Spectacle” kullanıyor (Yakala)"), "{out}");
+        assert!(w.has(OCR_REL) && !w.has(OCR_KEYS) && w.get("state/foreign").contains("Spectacle"));
+        assert_eq!(w.get(POPUP_KEYS).trim(), "134217809");
+
+        // Arayüzden değişen ve silinen kısayollar varsayılana dönmez.
+        w.put(POPUP_KEYS, "201326681\n");
+        w.ok(&["--no-service"]);
+        assert_eq!(w.get(POPUP_KEYS).trim(), "201326681");
+        w.put(POPUP_KEYS, "\n");
+        w.ok(&["--no-service"]);
+        assert_eq!(w.get(POPUP_KEYS).trim(), "");
+        // Çakışma yüzünden atanamamış olan, tuş boşalınca atanır.
+        w.put("state/foreign", "134217815|Aç|baska|Başka\n"); // Alt+W
+        w.ok(&["--no-service"]);
+        assert_eq!(w.get(OCR_KEYS).trim(), "167772241");
+        // Açıkça verilen seçenek uygulanır; doluysa eskisi korunur.
+        w.ok(&["--no-service", "--shortcut", "Meta+T", "--ocr-shortcut=Alt+W"]);
+        assert_eq!((w.get(POPUP_KEYS).trim(), w.get(OCR_KEYS).trim()), ("268435540", "167772241"));
+        w.ok(&["--no-service", "--shortcut=Alt+Shift+Q"]);
+        assert_eq!(w.get(POPUP_KEYS).trim(), "268435540", "iki eylem aynı tuşu alamaz");
+        // Eski kurulum: kayıt dosyası yokken var olan kısayol korunur.
+        fs::remove_file(w.at("home/.config/translate/shortcuts.json")).unwrap();
+        w.ok(&["--no-service"]);
+        assert_eq!(w.get(POPUP_KEYS).trim(), "268435540");
+    }
+
+    #[test]
     fn old_kwin_format_and_shortcut_fallback() {
         let w = World::new("KDE");
         w.put(KWIN_REL, "[General]\ncount=1\nrules=abc\n");
-        w.fake("busctl", "exit 1");
+        w.put("state/down", "");
         let out = w.ok(&["--no-service", "--shortcut=Meta+T"]);
         assert!(out.contains("Kısayol hemen etkinleşmedi"), "{out}");
         assert!(w.get(KWIN_REL).contains("count=2\nrules=abc,translate-popup\n"), "{}", w.get(KWIN_REL));
         assert!(!w.get(KWIN_REL).contains("Order="));
         assert!(w.get("home/.config/kglobalshortcutsrc").contains("[services][dev.berkay.translate-popup.desktop]\n_launch=Meta+T"));
+        let rc = w.get("home/.config/kglobalshortcutsrc");
+        assert!(rc.contains("[services][dev.berkay.translate-ocr.desktop]\n_launch=Alt+Shift+Q"), "{rc}");
+        w.ok(&["--no-service"]);
+        assert_eq!(w.get("home/.config/kglobalshortcutsrc"), rc, "yeniden çalıştırma kısayolu değiştirmez");
         assert!(!w.has(UNIT_REL) && !w.log().contains("systemctl"));
         w.ok(&["--remove", "--no-service"]);
         assert!(w.get(KWIN_REL).contains("count=1\nrules=abc\n"), "{}", w.get(KWIN_REL));
@@ -1247,9 +1327,9 @@ G="$group" K="$key" V="$value" D="$delete" awk '
         let list = format!("state/gs{GNOME_SCHEMA} custom-keybindings");
         w.put(&list, "['/baska/']\n");
         w.ok(&["--no-service"]);
-        assert_eq!(w.get(&list), format!("['/baska/', '{GNOME_KEY}']\n"));
+        assert_eq!(w.get(&list), format!("['/baska/', '{}', '{}']\n", Id::Popup.gnome_key(), Id::Ocr.gnome_key()));
         let log = w.log();
-        assert!(log.contains("binding <Alt>q") && log.contains(&format!("command {} popup", w.exe.display())), "{log}");
+        assert!(log.contains("binding '<Alt>q'") && log.contains(&format!("command '{} popup'", w.exe.display())), "{log}");
         assert!(w.get("home/.config/translate/gnome-kisayol.translate-yedek").contains("custom-keybindings=['/baska/']"));
         let before = w.snapshot();
         w.ok(&["--no-service"]);
@@ -1331,7 +1411,7 @@ G="$group" K="$key" V="$value" D="$delete" awk '
             w.ok(&["--remove", "--dry-run"]);
             assert_eq!(w.snapshot(), before);
             let log = w.log();
-            let writes = ["daemon-reload", "enable translate", "restart", "disable", "kwriteconfig6", "gsettings", "busctl", "dbus-send", "kbuildsycoca6"];
+            let writes = ["daemon-reload", "enable translate", "restart", "disable", "kwriteconfig6", "gsettings set", "setShortcutKeys", "doRegister", "unregister", "dbus-send", "kbuildsycoca6"];
             for call in writes {
                 assert!(!log.contains(call), "{desktop} {call}\n{log}");
             }

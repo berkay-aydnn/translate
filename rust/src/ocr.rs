@@ -7,7 +7,7 @@ use crate::{
     error::{AppError, Result},
     plugins::PluginManager,
 };
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::{
     ffi::OsString,
     io::{self, Read},
@@ -138,6 +138,32 @@ fn has_exited(child: &Child) -> io::Result<bool> {
     }
 }
 
+/// Kurulu Tesseract dilleri ve eklentide seçili olanlar (`GET /v1/ocr/languages`).
+pub fn languages(plugins: &PluginManager) -> Value {
+    let list = plugins.list();
+    let selected = list.iter().find(|p| p["name"] == "ocr").and_then(|p| p["languages"].as_str()).unwrap_or_default();
+    languages_view("tesseract", selected, Duration::from_secs(5))
+}
+
+fn languages_view(tesseract: &str, selected: &str, timeout: Duration) -> Value {
+    let out = crate::platform::run(tesseract, &["--list-langs"], timeout, None).ok().flatten().filter(|o| o.code == Some(0));
+    let valid = |l: &&str| {
+        let name = l.strip_prefix("script/").unwrap_or(l);
+        !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') && !["osd", "equ"].contains(&name)
+    };
+    let mut installed: Vec<&str> = Vec::new();
+    if let Some(out) = &out {
+        // Eski sürümler listeyi stderr'e yazar. Başlık ve uyarı satırları boşluk içerir.
+        for l in out.stdout.lines().chain(out.stderr.lines()).map(str::trim).filter(valid) {
+            if !installed.contains(&l) {
+                installed.push(l);
+            }
+        }
+    }
+    let selected: Vec<&str> = selected.split('+').map(str::trim).filter(|l| !l.is_empty()).collect();
+    json!({ "installed": installed, "selected": selected, "tesseract": out.is_some() })
+}
+
 fn language_args(body: &Value) -> Vec<String> {
     // ^[a-z]{2,3}(-[A-Za-z]{2,4})?$
     let valid = |l: &str| {
@@ -265,7 +291,6 @@ fn interpret(run: Run) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
     use std::{fs, path::Path};
 
     const ENTRY: &str = "cli.sh";
@@ -289,6 +314,26 @@ mod tests {
         let (_dir, bridge) = bridge(script);
         let e = bridge.translate(&json!({}), &|| false).unwrap_err();
         (e.status, e.code, e.message)
+    }
+
+    #[test]
+    fn tesseract_languages() {
+        let dir = tempfile::tempdir().unwrap();
+        let tool = dir.path().join("tesseract");
+        let run = |body: &str, selected: &str| {
+            crate::platform::write_script(&tool, body);
+            languages_view(tool.to_str().unwrap(), selected, Duration::from_millis(500)).to_string()
+        };
+        assert_eq!(
+            run("printf 'List of available languages in \"/x/\" (5):\\neng\\nosd\\nequ\\ntur\\nscript/Latin\\n'", "eng+tur"),
+            r#"{"installed":["eng","tur","script/Latin"],"selected":["eng","tur"],"tesseract":true}"#
+        );
+        assert_eq!(run("printf 'List (1):\\neng\\n' >&2", ""), r#"{"installed":["eng"],"selected":[],"tesseract":true}"#);
+        let none = r#"{"installed":[],"selected":["eng"],"tesseract":false}"#;
+        assert_eq!(run("exit 1", "eng"), none);
+        assert_eq!(run("exec /bin/sleep 5", "eng"), none);
+        std::fs::remove_file(&tool).unwrap();
+        assert_eq!(languages_view(tool.to_str().unwrap(), "eng", Duration::from_secs(1)).to_string(), none);
     }
 
     #[test]

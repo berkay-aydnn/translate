@@ -4,7 +4,7 @@ use std::sync::{mpsc, Mutex};
 pub type Event = (String, Value);
 
 /// Süreç içi olay yayını; SSE istemcileri buna abone olur.
-/// Olay adları: translation, config, packs, pack-progress, plugins, history.
+/// Olay adları: translation, config, packs, pack-progress, plugins, history, shortcuts.
 #[derive(Default)]
 pub struct EventBus {
     subs: Mutex<Vec<mpsc::SyncSender<Event>>>,

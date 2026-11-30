@@ -38,6 +38,7 @@ pub mod plugin_host;
 pub mod plugins;
 pub mod server;
 pub mod setup;
+pub mod shortcuts;
 pub mod translator;
 pub mod tray;
 

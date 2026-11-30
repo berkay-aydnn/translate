@@ -320,3 +320,62 @@ fn popup_opened_from_tray_survives_disabling_the_tray() {
     std::thread::sleep(Duration::from_millis(500));
     assert!(s.running("61.75"), "popup tepsiyle birlikte öldü");
 }
+
+/// Kısayol API'si yalnız PATH'teki sahte araçlara gider.
+#[test]
+fn shortcuts_and_ocr_languages_over_http() {
+    let s = Sandbox::new(json!({ "ocr": { "enabled": false, "languages": "tur" } }));
+    fs::create_dir_all(s.path("state")).unwrap();
+    let state = format!("S='{}'\n", s.path("state").display());
+    script(&s.path("bin/busctl"), &(state + include_str!("data/fake-busctl.sh")));
+    script(&s.path("bin/kbuildsycoca6"), "exit 0");
+    script(&s.path("bin/tesseract"), "printf 'List (2):\\neng\\nosd\\n'");
+    fs::write(s.path("state/foreign"), "134217815|Aç|baska|Başka\n").unwrap(); // Alt+W
+    let mut c = Command::new(EXE);
+    s.env(&mut c);
+    c.env("XDG_CURRENT_DESKTOP", "KDE");
+    let child = c.arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let d = Daemon { child, port: s.port };
+    eventually("daemon hazır", Duration::from_secs(10), || d.try_call("GET", "/v1/health", "").is_some());
+
+    let (status, view) = d.call("GET", "/v1/shortcuts", "");
+    assert_eq!((status, &view["desktop"], &view["items"][0]["keys"]), (200, &json!("kde"), &json!("")), "{view}");
+    let mut events = d.send("GET", "/v1/events", "").unwrap();
+    let mut buf = vec![0; 4096];
+    let mut seen = String::new();
+    while !seen.contains("event: hello") {
+        let n = events.read(&mut buf).unwrap();
+        seen.push_str(&String::from_utf8_lossy(&buf[..n]));
+    }
+    let (status, view) = d.call("PATCH", "/v1/shortcuts/ocr", r#"{"keys":"Alt+Shift+Q"}"#);
+    assert_eq!((status, &view["items"][1]["keys"]), (200, &json!("Alt+Shift+Q")), "{view}");
+    assert_eq!(d.call("GET", "/v1/shortcuts", "").1, view);
+    events.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    while !seen.contains(&format!("event: shortcuts\ndata: {view}\n\n")) {
+        let n = events.read(&mut buf).unwrap();
+        assert!(n > 0);
+        seen.push_str(&String::from_utf8_lossy(&buf[..n]));
+    }
+    let exec = fs::read_to_string(s.path(".local/share/applications/dev.berkay.translate-ocr.desktop")).unwrap();
+    assert!(exec.contains("translate-cli ocr\n"), "{exec}");
+
+    let (status, check) = d.call("POST", "/v1/shortcuts/check", r#"{"id":"popup","keys":"alt+w"}"#);
+    assert_eq!(status, 200);
+    assert_eq!(check, json!({ "ok": false, "normalized": "Alt+W", "conflict": { "app": "Başka", "action": "Aç" }, "warning": null }));
+    for (path, body, status, code) in [
+        ("popup", r#"{"keys":"Alt+W","force":true}"#, 409, "shortcut_conflict"),
+        ("popup", r#"{"keys":"Alt+Shift+Q"}"#, 409, "shortcut_conflict"),
+        ("popup", r#"{"keys":"Shift+A"}"#, 400, "invalid_shortcut"),
+        ("yok", r#"{"keys":"Alt+A"}"#, 404, "not_found"),
+    ] {
+        let (got, reply) = d.call("PATCH", &format!("/v1/shortcuts/{path}"), body);
+        assert_eq!((got, &reply["error"]["code"]), (status, &json!(code)), "{path} {body}");
+    }
+    assert_eq!(d.call("DELETE", "/v1/shortcuts", "").0, 405);
+    fs::write(s.path("state/down"), "").unwrap();
+    assert_eq!(d.call("PATCH", "/v1/shortcuts/popup", r#"{"keys":"Alt+E"}"#).0, 501);
+    assert_eq!(
+        d.call("GET", "/v1/ocr/languages", "").1,
+        json!({ "installed": ["eng"], "selected": ["tur"], "tesseract": true })
+    );
+}

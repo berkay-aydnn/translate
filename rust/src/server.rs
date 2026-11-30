@@ -4,7 +4,7 @@
 //! kullanamaması için Origin başlığı olan istekler ve beklenmeyen Host başlıkları reddedilir (DNS rebinding / CSRF).
 //!
 //! HTTP katmanı (ayrıştırma, rota, hata, SSE) uygulamadan bağımsızdır: eşleşen istek bir `Handler`'a verilir.
-use crate::{config::Config, engine::Engine, events::{Event, EventBus}, history::History, ocr::OcrBridge, packs::PackManager, plugin_host::PluginHost, plugins::PluginManager, paths::Paths, translator::Translator};
+use crate::{config::Config, engine::Engine, events::{Event, EventBus}, history::History, ocr::OcrBridge, packs::PackManager, plugin_host::PluginHost, plugins::PluginManager, paths::Paths, shortcuts::Shortcuts, translator::Translator};
 use crate::error::{AppError, Result};
 use serde_json::{json, Map, Value};
 use std::{
@@ -32,6 +32,7 @@ pub struct App {
     pub plugins: Arc<PluginManager>,
     pub plugin_host: Arc<PluginHost>,
     pub ocr: OcrBridge,
+    pub shortcuts: Shortcuts,
     pub translator: Translator,
     pub bus: Arc<EventBus>,
     pub shutdown: Box<dyn Fn(&str) + Send + Sync>,
@@ -87,6 +88,10 @@ enum Route {
     PackRemove(String),
     Plugins,
     PluginPatch(String),
+    Shortcuts,
+    ShortcutCheck,
+    ShortcutPatch(String),
+    OcrLanguages,
     Shutdown,
 }
 
@@ -150,6 +155,9 @@ fn path_routes(path: &str) -> Vec<(&'static str, Route)> {
         "/v1/packs" => vec![("GET", Route::Packs), ("POST", Route::PackInstall)],
         "/v1/packs/catalog" => vec![("GET", Route::Catalog)],
         "/v1/plugins" => vec![("GET", Route::Plugins)],
+        "/v1/shortcuts" => vec![("GET", Route::Shortcuts)],
+        "/v1/shortcuts/check" => vec![("POST", Route::ShortcutCheck)],
+        "/v1/ocr/languages" => vec![("GET", Route::OcrLanguages)],
         "/v1/shutdown" => vec![("POST", Route::Shutdown)],
         _ => Vec::new(),
     };
@@ -159,6 +167,9 @@ fn path_routes(path: &str) -> Vec<(&'static str, Route)> {
     }
     if let Some(name) = plugin_param(path) {
         found.push(("PATCH", Route::PluginPatch(name.into())));
+    }
+    if let Some(id) = path.strip_prefix("/v1/shortcuts/").filter(|id| ["popup", "ocr"].contains(id)) {
+        found.push(("PATCH", Route::ShortcutPatch(id.into())));
     }
     found
 }
@@ -282,6 +293,10 @@ fn dispatch(app: &Arc<App>, call: Call) -> Result<Value> {
             app.plugins.update(&name, &body)?;
             plugins_view(app)
         }
+        Route::Shortcuts => app.shortcuts.view(),
+        Route::ShortcutCheck => app.shortcuts.check(&body)?,
+        Route::ShortcutPatch(id) => app.shortcuts.update(&id, &body)?,
+        Route::OcrLanguages => crate::ocr::languages(&app.plugins),
         Route::Shutdown => {
             let app = app.clone();
             // Yanıt gittikten sonra kapan.
@@ -469,6 +484,7 @@ fn reason(status: u16) -> &'static str {
         429 => "Too Many Requests",
         431 => "Request Header Fields Too Large",
         500 => "Internal Server Error",
+        501 => "Not Implemented",
         502 => "Bad Gateway",
         503 => "Service Unavailable",
         504 => "Gateway Timeout",

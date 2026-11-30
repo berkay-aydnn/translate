@@ -12,6 +12,7 @@ use crate::{
     plugin_host::PluginHost,
     plugins::PluginManager,
     server::{self, App},
+    shortcuts::Shortcuts,
     translator::Translator,
     VERSION,
 };
@@ -100,6 +101,7 @@ pub fn run() -> Result<()> {
     println!("[daemon] açık eklentiler: {}", or_none(enabled));
     println!("[daemon] paketler: {}", or_none(packs.list().into_iter().map(|p| p.id).collect()));
 
+    let shortcuts = Shortcuts::new(&paths, bus.clone());
     let app = Arc::new(App {
         paths,
         port,
@@ -110,6 +112,7 @@ pub fn run() -> Result<()> {
         plugins,
         plugin_host,
         ocr,
+        shortcuts,
         translator,
         bus,
         shutdown: Box::new(move |reason| shutdown(reason)),
