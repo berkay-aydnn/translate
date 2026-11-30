@@ -17,6 +17,8 @@ use std::{
 };
 
 const RUN_TIMEOUT: Duration = Duration::from_millis(3000);
+/// Yakalanan çıktı sınırı: panodaki dev veri (ör. görüntü) daemon belleğini şişirmesin.
+const MAX_OUTPUT: usize = 4 << 20;
 const SELECTION_TIMEOUT: Duration = Duration::from_millis(1500);
 
 pub struct Output { pub code: Option<i32>, pub stdout: String, pub stderr: String }
@@ -66,7 +68,8 @@ fn drain<R: Read>(pipe: &mut Option<R>, buf: &mut Vec<u8>) {
     // Sürekli yazan bir süreç zaman aşımı denetimini engellemesin diye tur sayısı sınırlı.
     for _ in 0..64 {
         match p.read(&mut chunk) {
-            Ok(n) if n > 0 => buf.extend_from_slice(&chunk[..n]),
+            // Sınır aşılırsa okumaya devam et (süreç tıkanmasın), fazlasını at.
+            Ok(n) if n > 0 => buf.extend_from_slice(&chunk[..n.min(MAX_OUTPUT.saturating_sub(buf.len()))]),
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => return,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             _ => {
@@ -450,5 +453,11 @@ mod tests {
             "/repo/app/build/linux/x64/debug/bundle/translate_app",
         ];
         assert_eq!(list, expected.map(PathBuf::from));
+    }
+
+    #[test]
+    fn captured_output_is_bounded() {
+        let out = run("sh", &["-c", "head -c 20000000 /dev/zero"], Duration::from_secs(10), None).unwrap().unwrap();
+        assert_eq!((out.code, out.stdout.len()), (Some(0), MAX_OUTPUT));
     }
 }
