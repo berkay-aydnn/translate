@@ -153,6 +153,20 @@ void main() {
     ]);
   });
 
+  test('OCR dilleri okunur', () async {
+    server.listen((request) async {
+      expect(request.uri.path, '/v1/ocr/languages');
+      request.response.write(
+        '{"installed":["eng","tur"],"selected":["eng"],"tesseract":true}',
+      );
+      await request.response.close();
+    });
+    final result = await client.ocrLanguages();
+    expect(result.installed, ['eng', 'tur']);
+    expect(result.selected, ['eng']);
+    expect(result.tesseract, isTrue);
+  });
+
   test('SSE aboneliği HTTP yanıtından olayları okur', () async {
     server.listen((request) async {
       expect(request.uri.path, '/v1/events');

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../api/daemon_client.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'ocr_card.dart';
 import 'onboarding.dart';
 import 'settings.dart';
 
@@ -35,7 +36,11 @@ class _MainWindowState extends State<MainWindow> {
       _configRevision = 0,
       _packRevision = 0,
       _pluginRevision = 0,
-      _shortcutRevision = 0;
+      _shortcutRevision = 0,
+      _ocrRevision = 0;
+  OcrLanguages? _ocr;
+  String? _ocrError;
+  bool _ocrUnsupported = false;
   ShortcutState? _shortcuts;
   String? _shortcutsError;
   bool _focusShortcuts = false;
@@ -321,6 +326,34 @@ class _MainWindowState extends State<MainWindow> {
     }
   }
 
+  Future<void> _loadOcrLanguages() async {
+    final revision = ++_ocrRevision;
+    try {
+      final value = await api.ocrLanguages();
+      if (mounted && revision == _ocrRevision) {
+        setState(() {
+          _ocr = value;
+          _ocrError = null;
+          _ocrUnsupported = false;
+        });
+      }
+    } catch (error) {
+      if (!mounted || revision != _ocrRevision) return;
+      setState(() {
+        if (error is DaemonException && error.code == 'not_found') {
+          _ocrUnsupported = true;
+        } else {
+          _ocrError = errorText(error);
+        }
+      });
+    }
+  }
+
+  void _showShortcuts() {
+    _focusShortcuts = true;
+    _openTab(4);
+  }
+
   void _loadTab(int tab) {
     switch (tab) {
       case 0:
@@ -333,6 +366,7 @@ class _MainWindowState extends State<MainWindow> {
       case 3:
         _loadPlugins();
         _loadShortcuts();
+        _loadOcrLanguages();
       case 4:
         _loadConfig();
         _loadStatus();
@@ -859,25 +893,26 @@ class _MainWindowState extends State<MainWindow> {
                       ),
                     ],
                   ),
-                  if (plugin.name == 'ocr' && plugin.enabled) ...[
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        const SizedBox(width: 54),
-                        Expanded(
-                          child: TextField(
-                            controller: _ocrLanguages,
-                            decoration: const InputDecoration(labelText: 'Tanınacak diller (Tesseract)', hintText: 'eng+tur'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        OutlinedButton(
-                          onPressed: _pluginActions.contains(plugin.name) ? null : () => _changePlugin(plugin, {'languages': _ocrLanguages.text.trim()}),
-                          child: const Text('Kaydet'),
-                        ),
-                      ],
+                  if (plugin.name == 'ocr' && plugin.enabled)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12, right: 4),
+                      child: OcrSettings(
+                        languages: _ocr,
+                        error: _ocrError,
+                        unsupported: _ocrUnsupported,
+                        selected: plugin.languages,
+                        textController: _ocrLanguages,
+                        busy: _pluginActions.contains(plugin.name),
+                        shortcuts: _shortcuts,
+                        onSave: (value) => _changePlugin(plugin, {'languages': value}),
+                        onRefresh: () {
+                          _loadPlugins();
+                          _loadOcrLanguages();
+                        },
+                        onCopy: _copy,
+                        onChangeShortcut: _showShortcuts,
+                      ),
                     ),
-                  ],
                 ],
               ),
             ),

@@ -104,6 +104,12 @@ ShortcutState readShortcuts(Json json) => (
   ],
 );
 
+typedef OcrLanguages = ({
+  List<String> installed,
+  List<String> selected,
+  bool tesseract,
+});
+
 typedef DaemonStatus = ({
   String version,
   num memoryMB,
@@ -393,6 +399,15 @@ class DaemonClient {
       body: {'keys': keys, if (force) 'force': true},
     ),
   );
+  Future<OcrLanguages> ocrLanguages() async {
+    final json = await _request('GET', '/ocr/languages');
+    return (
+      installed: List<String>.from(json['installed'] as List? ?? []),
+      selected: List<String>.from(json['selected'] as List? ?? []),
+      tesseract: json['tesseract'] != false,
+    );
+  }
+
   Future<DaemonConfig> config() async =>
       DaemonConfig.fromJson(await _request('GET', '/config'));
   Future<DaemonConfig> updateConfig(Json changes) async =>
