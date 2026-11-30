@@ -6,6 +6,20 @@ import 'theme.dart';
 
 String languageName(String code) => code == 'auto' ? 'Otomatik algıla' : (languages[code] ?? code.toUpperCase());
 
+/// Kullanıcının uygulama içinde giderebileceği hatalar için kısa açıklama,
+/// düğme metni ve hedef sekme (ana pencere dizini ile `--tab=` adı).
+({String message, String action, int tab, String tabName})? errorHint(Object? error) {
+  if (error is! DaemonException) return null;
+  ({String message, String action, int tab, String tabName}) packs(String message) =>
+      (message: message, action: 'Dil paketlerini aç', tab: 2, tabName: 'paketler');
+  return switch (error.code) {
+    'no_pack' => packs('Bu çeviri için gereken çevrimdışı dil paketi kurulu değil.'),
+    'unavailable' => packs('Çevrimiçi çeviri yapılamadı ve gereken dil paketi kurulu değil.'),
+    'no_api_key' => (message: 'Çevrimiçi çeviri için API anahtarı gerekli.', action: 'Ayarları aç', tab: 4, tabName: 'ayarlar'),
+    _ => null,
+  };
+}
+
 const _posLabels = {
   'noun': 'isim',
   'verb': 'fiil',

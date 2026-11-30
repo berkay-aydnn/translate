@@ -8,6 +8,19 @@ import 'package:window_manager/window_manager.dart';
 import '../api/daemon_client.dart';
 import '../ui/widgets.dart';
 
+List<String> mainWindowArgs(int port, String tab) => ['--port=$port', '--tab=$tab'];
+
+/// Ana pencereyi ayrı süreç olarak açar ve popup'ı kapatır
+/// (`translate-cli open` ile aynı ikili ve argümanlar).
+Future<void> _openMainWindow(int port, String tab) async {
+  await Process.start(
+    Platform.resolvedExecutable,
+    mainWindowArgs(port, tab),
+    mode: ProcessStartMode.detached,
+  );
+  exit(0);
+}
+
 class TranslationPopup extends StatefulWidget {
   const TranslationPopup({super.key, required this.api, required this.initial});
   final DaemonClient api;
@@ -125,6 +138,16 @@ class _TranslationPopupState extends State<TranslationPopup> {
     }
   }
 
+  Future<void> _openMain(String tab) async {
+    try {
+      await _openMainWindow(widget.api.port, tab);
+    } on ProcessException {
+      if (mounted) {
+        setState(() => _error = const DaemonException('open_failed', 'Ana pencere açılamadı.'));
+      }
+    }
+  }
+
   Future<void> _copy() async {
     try {
       await widget.api.copy(_result!.translation);
@@ -207,7 +230,17 @@ class _TranslationPopupState extends State<TranslationPopup> {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
                       children: [
-                        if (_error case final error?) _errorBox(error, scheme),
+                        if (_error case final error?)
+                          PopupErrorBox(
+                            error: error,
+                            onRetry: _busy
+                                ? null
+                                : () {
+                                    unawaited(_loadPlugins());
+                                    _translate(_retry);
+                                  },
+                            onOpen: _openMain,
+                          ),
                         _sourceView(theme),
                         if (result != null) ...[
                           const SizedBox(height: 10),
@@ -291,27 +324,44 @@ class _TranslationPopupState extends State<TranslationPopup> {
       ),
     );
   }
+}
 
-  Widget _errorBox(Object error, ColorScheme scheme) => Container(
-    margin: const EdgeInsets.only(bottom: 8),
-    padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-    decoration: BoxDecoration(color: scheme.errorContainer.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(10)),
-    child: Row(
-      children: [
-        Icon(Icons.error_outline, size: 18, color: scheme.onErrorContainer),
-        const SizedBox(width: 8),
-        Expanded(child: Text(errorText(error), style: TextStyle(color: scheme.onErrorContainer, fontSize: 13))),
-        if (error is DaemonException && error.code == 'disconnected')
-          TextButton(
-            onPressed: _busy
-                ? null
-                : () {
-                    unawaited(_loadPlugins());
-                    _translate(_retry);
-                  },
-            child: const Text('Yeniden dene'),
+class PopupErrorBox extends StatelessWidget {
+  const PopupErrorBox({super.key, required this.error, required this.onRetry, required this.onOpen});
+  final Object error;
+  final VoidCallback? onRetry;
+
+  /// Ana pencereyi verilen `--tab=` adıyla açar.
+  final ValueChanged<String> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final hint = errorHint(error);
+    final disconnected = switch (error) {
+      DaemonException(code: 'disconnected') => true,
+      _ => false,
+    };
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+      decoration: BoxDecoration(color: scheme.errorContainer.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(10)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.error_outline, size: 18, color: scheme.onErrorContainer),
+              const SizedBox(width: 8),
+              Expanded(child: Text(hint?.message ?? errorText(error), style: TextStyle(color: scheme.onErrorContainer, fontSize: 13))),
+              if (disconnected)
+                TextButton(onPressed: onRetry, child: const Text('Yeniden dene')),
+            ],
           ),
-      ],
-    ),
-  );
+          if (hint != null)
+            TextButton(onPressed: () => onOpen(hint.tabName), child: Text(hint.action)),
+        ],
+      ),
+    );
+  }
 }
