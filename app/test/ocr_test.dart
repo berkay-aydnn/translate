@@ -17,6 +17,7 @@ class _FakeClient extends DaemonClient {
   final saved = <Json>[];
   final copied = <String>[];
   int loads = 0;
+  bool? dictionary;
 
   @override
   Stream<DaemonEvent> events() => stream.stream;
@@ -35,11 +36,14 @@ class _FakeClient extends DaemonClient {
       (version: '1', memoryMB: 1, online: true, models: <String>[]);
   @override
   Future<List<PluginInfo>> plugins() async => [
+    if (dictionary case final enabled?)
+      (name: 'dictionary', description: 'Sözlük', enabled: enabled, languages: 'eng+tur'),
     (name: 'ocr', description: 'OCR', enabled: true, languages: selected),
   ];
   @override
   Future<List<PluginInfo>> updatePlugin(String name, Json changes) async {
     saved.add(changes);
+    if (name == 'dictionary') dictionary = changes['enabled'] as bool;
     selected = changes['languages'] as String? ?? selected;
     return plugins();
   }
@@ -146,6 +150,19 @@ void main() {
     expect(find.text('Kısayol: Alt+Shift+Q'), findsOneWidget);
     await _tap(tester, find.text('Değiştir'));
     expect(find.byKey(const ValueKey('capture-ocr')).hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('Sözlük eklentisi Yakında: açılamaz, açıksa kapatılabilir', (tester) async {
+    final api = _FakeClient()..dictionary = false;
+    await _pump(tester, api);
+    expect(find.text('Yakında'), findsOneWidget);
+    expect(tester.widget<Switch>(find.byType(Switch).first).onChanged, isNull);
+    api.dictionary = true;
+    api.stream.add((name: 'hello', data: {}));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.byType(Switch).first);
+    expect(api.saved.last, {'enabled': false});
+    expect(tester.widget<Switch>(find.byType(Switch).first).onChanged, isNull);
   });
 
   testWidgets('En küçük pencerede taşma yok', (tester) async {
