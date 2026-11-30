@@ -272,7 +272,6 @@ Daemon, CLI, çeviri süreci, tepsi ve OCR aynı `translate-cli` ikilisinin alt 
 cd rust && cargo test
 TRANSLATE_APP_HOME=/tmp/tr TRANSLATE_APP_PORT=47399 \
   cargo run --release -- daemon                         # gerçek ayarlara dokunmadan çalıştır
-cargo build --release && cd .. && node rust/tests/compat.mjs   # eski sürümle karşılaştırma (yalnız bu test Node ister)
 ```
 
 HTTP API'nin tamamı [`docs/API.md`](docs/API.md) dosyasındadır. Paket üretimi için [`packaging/README.md`](packaging/README.md).
