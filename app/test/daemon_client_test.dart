@@ -116,6 +116,57 @@ void main() {
     );
   });
 
+  test('Kısayol uçları sözleşmeye uyar; eski daemon not_found verir', () async {
+    final seen = <String>[];
+    server.listen((request) async {
+      final body = await utf8.decoder.bind(request).join();
+      seen.add('${request.method} ${request.uri.path} $body');
+      if (request.uri.path == '/v1/shortcuts') {
+        request.response.statusCode = 404;
+        request.response.write('{}');
+      } else if (request.method == 'POST') {
+        request.response.write(
+          '{"ok":false,"normalized":"Alt+Shift+Q",'
+          '"conflict":{"app":"Spectacle","action":"Yakala"},"warning":null}',
+        );
+      } else {
+        request.response.write(
+          '{"supported":true,"desktop":"kde","reason":null,"items":'
+          '[{"id":"ocr","label":"OCR","keys":"","default":"Alt+Shift+Q"}]}',
+        );
+      }
+      await request.response.close();
+    });
+    await expectLater(
+      client.shortcuts(),
+      throwsA(isA<DaemonException>().having((e) => e.code, 'kod', 'not_found')),
+    );
+    final check = await client.checkShortcut('ocr', 'alt+shift+q');
+    expect(check.conflict, (app: 'Spectacle', action: 'Yakala'));
+    expect(check.normalized, 'Alt+Shift+Q');
+    final state = await client.setShortcut('ocr', '', force: true);
+    expect(state.items.single.defaultKeys, 'Alt+Shift+Q');
+    expect(seen, [
+      'GET /v1/shortcuts ',
+      'POST /v1/shortcuts/check {"id":"ocr","keys":"alt+shift+q"}',
+      'PATCH /v1/shortcuts/ocr {"keys":"","force":true}',
+    ]);
+  });
+
+  test('OCR dilleri okunur', () async {
+    server.listen((request) async {
+      expect(request.uri.path, '/v1/ocr/languages');
+      request.response.write(
+        '{"installed":["eng","tur"],"selected":["eng"],"tesseract":true}',
+      );
+      await request.response.close();
+    });
+    final result = await client.ocrLanguages();
+    expect(result.installed, ['eng', 'tur']);
+    expect(result.selected, ['eng']);
+    expect(result.tesseract, isTrue);
+  });
+
   test('SSE aboneliği HTTP yanıtından olayları okur', () async {
     server.listen((request) async {
       expect(request.uri.path, '/v1/events');

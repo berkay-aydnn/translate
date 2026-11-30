@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../api/daemon_client.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'ocr_card.dart';
 import 'onboarding.dart';
 import 'settings.dart';
 
@@ -34,7 +35,15 @@ class _MainWindowState extends State<MainWindow> {
       _historyRevision = 0,
       _configRevision = 0,
       _packRevision = 0,
-      _pluginRevision = 0;
+      _pluginRevision = 0,
+      _shortcutRevision = 0,
+      _ocrRevision = 0;
+  OcrLanguages? _ocr;
+  String? _ocrError;
+  bool _ocrUnsupported = false;
+  ShortcutState? _shortcuts;
+  String? _shortcutsError;
+  bool _focusShortcuts = false;
   String _source = 'auto';
   String? _target;
   Translation? _translation;
@@ -100,6 +109,9 @@ class _MainWindowState extends State<MainWindow> {
       case 'pack-progress':
         final progress = readProgress(event.data);
         setState(() => _progress[progress.id] = progress);
+      case 'shortcuts':
+        _shortcutRevision++;
+        _acceptShortcuts(readShortcuts(event.data));
       case 'plugins':
         _pluginRevision++;
         _acceptPlugins(readPlugins(event.data));
@@ -289,6 +301,59 @@ class _MainWindowState extends State<MainWindow> {
     });
   }
 
+  void _acceptShortcuts(ShortcutState state) => setState(() {
+    _shortcuts = state;
+    _shortcutsError = null;
+  });
+
+  Future<void> _loadShortcuts() async {
+    final revision = ++_shortcutRevision;
+    try {
+      final state = await api.shortcuts();
+      if (mounted && revision == _shortcutRevision) _acceptShortcuts(state);
+    } catch (error) {
+      if (!mounted || revision != _shortcutRevision) return;
+      if (error is DaemonException && error.code == 'not_found') {
+        _acceptShortcuts((
+          supported: false,
+          desktop: 'other',
+          reason: 'Çalışan daemon eski: kısayolları buradan değiştirmek için daemon\'ı güncelleyin.',
+          items: const [],
+        ));
+      } else {
+        setState(() => _shortcutsError = errorText(error));
+      }
+    }
+  }
+
+  Future<void> _loadOcrLanguages() async {
+    final revision = ++_ocrRevision;
+    try {
+      final value = await api.ocrLanguages();
+      if (mounted && revision == _ocrRevision) {
+        setState(() {
+          _ocr = value;
+          _ocrError = null;
+          _ocrUnsupported = false;
+        });
+      }
+    } catch (error) {
+      if (!mounted || revision != _ocrRevision) return;
+      setState(() {
+        if (error is DaemonException && error.code == 'not_found') {
+          _ocrUnsupported = true;
+        } else {
+          _ocrError = errorText(error);
+        }
+      });
+    }
+  }
+
+  void _showShortcuts() {
+    _focusShortcuts = true;
+    _openTab(4);
+  }
+
   void _loadTab(int tab) {
     switch (tab) {
       case 0:
@@ -300,9 +365,12 @@ class _MainWindowState extends State<MainWindow> {
         if (_catalog == null) _loadCatalog();
       case 3:
         _loadPlugins();
+        _loadShortcuts();
+        _loadOcrLanguages();
       case 4:
         _loadConfig();
         _loadStatus();
+        _loadShortcuts();
     }
   }
 
@@ -780,6 +848,8 @@ class _MainWindowState extends State<MainWindow> {
     );
   }
 
+  static const _upcomingPlugins = {'dictionary'};
+
   static const _pluginMeta = {
     'dictionary': ('Sözlük modu', Icons.menu_book_outlined),
     'tray': ('Sistem tepsisi', Icons.widgets_outlined),
@@ -813,7 +883,15 @@ class _MainWindowState extends State<MainWindow> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(_pluginMeta[plugin.name]?.$1 ?? plugin.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(_pluginMeta[plugin.name]?.$1 ?? plugin.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                                if (_upcomingPlugins.contains(plugin.name)) _tag('Yakında', color: AppTheme.offline),
+                              ],
+                            ),
                             const SizedBox(height: 2),
                             Text(plugin.description, style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
                           ],
@@ -821,29 +899,33 @@ class _MainWindowState extends State<MainWindow> {
                       ),
                       Switch(
                         value: plugin.enabled,
-                        onChanged: _pluginActions.contains(plugin.name) ? null : (value) => _changePlugin(plugin, {'enabled': value}),
+                        // Kullanılamayan eklenti açılamaz; açık kaldıysa kapatılabilir.
+                        onChanged: _pluginActions.contains(plugin.name) || (_upcomingPlugins.contains(plugin.name) && !plugin.enabled)
+                            ? null
+                            : (value) => _changePlugin(plugin, {'enabled': value}),
                       ),
                     ],
                   ),
-                  if (plugin.name == 'ocr' && plugin.enabled) ...[
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        const SizedBox(width: 54),
-                        Expanded(
-                          child: TextField(
-                            controller: _ocrLanguages,
-                            decoration: const InputDecoration(labelText: 'Tanınacak diller (Tesseract)', hintText: 'eng+tur'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        OutlinedButton(
-                          onPressed: _pluginActions.contains(plugin.name) ? null : () => _changePlugin(plugin, {'languages': _ocrLanguages.text.trim()}),
-                          child: const Text('Kaydet'),
-                        ),
-                      ],
+                  if (plugin.name == 'ocr' && plugin.enabled)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12, right: 4),
+                      child: OcrSettings(
+                        languages: _ocr,
+                        error: _ocrError,
+                        unsupported: _ocrUnsupported,
+                        selected: plugin.languages,
+                        textController: _ocrLanguages,
+                        busy: _pluginActions.contains(plugin.name),
+                        shortcuts: _shortcuts,
+                        onSave: (value) => _changePlugin(plugin, {'languages': value}),
+                        onRefresh: () {
+                          _loadPlugins();
+                          _loadOcrLanguages();
+                        },
+                        onCopy: _copy,
+                        onChangeShortcut: _showShortcuts,
+                      ),
                     ),
-                  ],
                 ],
               ),
             ),
@@ -1020,6 +1102,15 @@ class _MainWindowState extends State<MainWindow> {
                           api: api,
                           config: _config,
                           status: _status,
+                          shortcuts: _shortcuts,
+                          shortcutsError: _shortcutsError,
+                          onShortcutsChanged: (state) {
+                            _shortcutRevision++;
+                            _acceptShortcuts(state);
+                          },
+                          onReloadShortcuts: _loadShortcuts,
+                          focusShortcuts: _focusShortcuts,
+                          onShortcutsFocused: () => _focusShortcuts = false,
                           onSaved: () {
                             _loadConfig();
                             _loadStatus();

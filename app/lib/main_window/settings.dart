@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import '../api/daemon_client.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'api_key_help.dart';
+import 'shortcuts_card.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
@@ -12,12 +14,28 @@ class SettingsPage extends StatefulWidget {
     required this.config,
     required this.status,
     required this.onSaved,
+    this.shortcuts,
+    this.shortcutsError,
+    this.onShortcutsChanged,
+    this.onReloadShortcuts,
+    this.focusShortcuts = false,
+    this.onShortcutsFocused,
+    this.openUrl = openWithXdg,
   });
 
   final DaemonClient api;
   final DaemonConfig? config;
   final DaemonStatus? status;
   final VoidCallback onSaved;
+  final ShortcutState? shortcuts;
+  final String? shortcutsError;
+  final ValueChanged<ShortcutState>? onShortcutsChanged;
+  final VoidCallback? onReloadShortcuts;
+
+  /// Açılışta Kısayollar kartına kaydır (Eklentiler'deki "Değiştir").
+  final bool focusShortcuts;
+  final VoidCallback? onShortcutsFocused;
+  final Future<void> Function(String url) openUrl;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -36,6 +54,7 @@ class _SettingsPageState extends State<SettingsPage> {
     for (final key in [..._keyFields, ..._numberFields.keys])
       key: TextEditingController(),
   };
+  final _shortcutsKey = GlobalKey();
   bool _saving = false;
   String? _feedback;
   bool _saved = false;
@@ -106,6 +125,27 @@ class _SettingsPageState extends State<SettingsPage> {
       }
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  void _message(String text) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+
+  Future<void> _openUrl(String url) async {
+    try {
+      await widget.openUrl(url);
+    } catch (_) {
+      if (mounted) _message('Bağlantı açılamadı; kopyalayıp tarayıcıya yapıştırın.');
+    }
+  }
+
+  Future<void> _copy(String text) async {
+    try {
+      await widget.api.copy(text);
+      if (mounted) _message('Kopyalandı');
+    } catch (error) {
+      if (mounted) _message(errorText(error));
     }
   }
 
@@ -180,7 +220,7 @@ class _SettingsPageState extends State<SettingsPage> {
         google ? 'Google Cloud API anahtarı' : 'DeepL API anahtarı',
         google
             ? 'Cloud Translation API etkin olmalı. Kullanım Google hesabınıza yansır.'
-            : 'Ücretsiz plan: ayda 500.000 karakter.',
+            : 'Kullanım DeepL hesabınıza yansır.',
         TextFormField(
           key: ValueKey(key),
           controller: _controllers[key],
@@ -197,6 +237,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         width: 260,
       ),
+      ApiKeyHelp(key: ValueKey('help-$key'), google: google, onOpen: _openUrl, onCopy: _copy),
       if (missing)
         _notice(onlineOnly
             ? 'Anahtar girilmedi: çevrimiçi motor için anahtar gerekli'
@@ -228,6 +269,14 @@ class _SettingsPageState extends State<SettingsPage> {
     final alternate = _draft['alternateLanguage'] ?? config.alternateLanguage;
     final provider = _draft['onlineProvider'] ?? config.onlineProvider;
     final dirty = _draft.isNotEmpty;
+    if (widget.focusShortcuts) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final target = _shortcutsKey.currentContext;
+        if (!mounted || target == null) return;
+        Scrollable.ensureVisible(target);
+        widget.onShortcutsFocused?.call();
+      });
+    }
     return Form(
       key: _form,
       child: Column(
@@ -246,8 +295,10 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           Expanded(
-            child: ListView(
-              children: [
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                 if (status != null) _statusCard(status),
                 const SectionLabel('Dil'),
                 _group([
@@ -273,8 +324,17 @@ class _SettingsPageState extends State<SettingsPage> {
                       _numberField('offlineIdleUnloadSeconds', 'sn'), width: 140),
                   _row('Geçmiş', 'Saklanacak çeviri sayısı (0 = kapalı).', _numberField('historyLimit', 'kayıt'), width: 140),
                 ]),
+                SectionLabel('Kısayollar', key: _shortcutsKey),
+                ShortcutsCard(
+                  api: widget.api,
+                  state: widget.shortcuts,
+                  error: widget.shortcutsError,
+                  onChanged: (state) => widget.onShortcutsChanged?.call(state),
+                  onReload: () => widget.onReloadShortcuts?.call(),
+                ),
                 const SizedBox(height: 16),
-              ],
+                ],
+              ),
             ),
           ),
         ],

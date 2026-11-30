@@ -29,6 +29,12 @@ class _FakeClient extends DaemonClient {
   _FakeClient() : super(0);
   final patches = <Json>[];
 
+  final copied = <String>[];
+  final opened = <String>[];
+
+  @override
+  Future<void> copy(String text) async => copied.add(text);
+
   @override
   Future<DaemonConfig> updateConfig(Json changes) async {
     patches.add(changes);
@@ -36,8 +42,12 @@ class _FakeClient extends DaemonClient {
   }
 }
 
-Future<_FakeClient> _pump(WidgetTester tester, Json json) async {
-  tester.view.physicalSize = const Size(1000, 1400);
+Future<_FakeClient> _pump(
+  WidgetTester tester,
+  Json json, [
+  Size size = const Size(1000, 1400),
+]) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final api = _FakeClient();
@@ -50,6 +60,7 @@ Future<_FakeClient> _pump(WidgetTester tester, Json json) async {
           config: DaemonConfig.fromJson(json),
           status: null,
           onSaved: () {},
+          openUrl: (url) async => api.opened.add(url),
         ),
       ),
     ),
@@ -98,6 +109,28 @@ void main() {
     expect(_field('googleApiKey'), findsNothing);
     expect(_field('deeplApiKey'), findsOneWidget);
     expect(find.text(_missing), findsNothing);
+  });
+
+  testWidgets('Nasıl alınır yardımı sağlayıcıya göre; bağlantı açılır ve kopyalanır', (tester) async {
+    final api = await _pump(tester, _new());
+    expect(find.textContaining('faturalandırma'), findsNothing);
+    await tester.tap(find.text('Nasıl alınır?'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('faturalandırma hesabı'), findsOneWidget);
+    expect(find.textContaining('ücret işleyebilir'), findsOneWidget);
+    await tester.tap(find.text('Bağlantıyı aç'));
+    await tester.tap(find.text('Bağlantıyı kopyala'));
+    await tester.pumpAndSettle();
+    expect(api.opened, ['https://cloud.google.com/translate/docs/setup']);
+    expect(api.copied, api.opened);
+
+    await tester.tap(find.text('DeepL'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nasıl alınır?'));
+    await tester.pumpAndSettle();
+    expect(find.text('https://www.deepl.com/pro-api'), findsOneWidget);
+    expect(find.textContaining('ücret işleyebilir'), findsNothing);
+    expect(find.textContaining('500'), findsNothing);
   });
 
   testWidgets('Anahtar bilgisi motor moduna göre değişir', (tester) async {
@@ -161,5 +194,15 @@ void main() {
     expect(api.patches, [
       {'onlineProvider': 'deepl'},
     ]);
+  });
+
+  testWidgets('En küçük pencere genişliğinde açık yardımla taşma yok', (tester) async {
+    // 620 px pencere - kenar çubuğu ve boşluklar.
+    await _pump(tester, _new(), const Size(350, 420));
+    await tester.ensureVisible(find.text('Nasıl alınır?'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nasıl alınır?'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }
