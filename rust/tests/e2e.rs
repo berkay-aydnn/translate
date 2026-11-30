@@ -268,8 +268,7 @@ fn shutdown_and_status_do_not_wait_for_a_long_translation() {
     eventually("motor çalışıyor", Duration::from_secs(5), || s.running("engine-worker"));
     std::thread::sleep(Duration::from_millis(500));
     let engine = s.processes().into_iter().find(|(_, c)| c.contains("engine-worker")).unwrap();
-    // Çekirdek adı 15 bayta kırpar.
-    assert!(comm(engine.0) == "translate-engin" && engine.1.starts_with("translate-engine "), "{engine:?}");
+    assert!(comm(engine.0) == "translate-motor" && engine.1.starts_with("translate-motor "), "{engine:?}");
     let begun = Instant::now();
     assert_eq!(d.call("GET", "/v1/status", "").0, 200);
     assert_eq!(d.call("PATCH", "/v1/config", r#"{"offlineIdleUnloadSeconds":60}"#).0, 200);
@@ -356,9 +355,21 @@ fn shortcuts_and_ocr_languages_over_http() {
     let mut c = Command::new(EXE);
     s.env(&mut c);
     c.env("XDG_CURRENT_DESKTOP", "KDE");
-    let child = c.arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-    let d = Daemon { child, port: s.port };
-    eventually("daemon hazır", Duration::from_secs(10), || d.try_call("GET", "/v1/health", "").is_some());
+    let start = |c: &mut Command| {
+        let child = c.arg("daemon").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let d = Daemon { child, port: s.port };
+        eventually("daemon hazır", Duration::from_secs(10), || d.try_call("GET", "/v1/health", "").is_some());
+        d
+    };
+    // Taşınabilir kip (TRANSLATE_APP_HOME) masaüstü kısayollarını değiştiremez.
+    let portable = start(&mut c);
+    let (status, body) = portable.call("PATCH", "/v1/shortcuts/ocr", r#"{"keys":"Alt+Shift+Q"}"#);
+    assert_eq!((status, &body["error"]["code"]), (501, &json!("shortcuts_unsupported")), "{body}");
+    drop(portable);
+    let mut c = Command::new(EXE);
+    s.env(&mut c);
+    c.env("XDG_CURRENT_DESKTOP", "KDE").env("TRANSLATE_ALLOW_SHORTCUTS", "1");
+    let d = start(&mut c);
 
     let (status, view) = d.call("GET", "/v1/shortcuts", "");
     assert_eq!((status, &view["desktop"], &view["items"][0]["keys"]), (200, &json!("kde"), &json!("")), "{view}");

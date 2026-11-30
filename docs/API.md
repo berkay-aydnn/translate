@@ -146,7 +146,7 @@ Tuşların kaynağı masaüstüdür (KDE KGlobalAccel, GNOME gsettings); her ist
 | 400 | `bad_request` | `keys`/`id` yok ya da yanlış tipte |
 | 404 | `not_found` | Bilinmeyen kısayol kimliği |
 | 409 | `shortcut_conflict` | Tuş dolu (iletide uygulama ve eylem adı) ya da `warning` var ve `force` verilmedi |
-| 501 | `shortcuts_unsupported` | Masaüstü desteklenmiyor ya da kısayol hizmetine ulaşılamıyor |
+| 501 | `shortcuts_unsupported` | Masaüstü desteklenmiyor, kısayol hizmetine ulaşılamıyor ya da daemon taşınabilir kipte (`TRANSLATE_APP_HOME`) |
 | 500 | `shortcut_failed` | Masaüstü kısayolu kabul etmedi |
 
 ### `GET /ocr/languages`
