@@ -34,7 +34,11 @@ class _MainWindowState extends State<MainWindow> {
       _historyRevision = 0,
       _configRevision = 0,
       _packRevision = 0,
-      _pluginRevision = 0;
+      _pluginRevision = 0,
+      _shortcutRevision = 0;
+  ShortcutState? _shortcuts;
+  String? _shortcutsError;
+  bool _focusShortcuts = false;
   String _source = 'auto';
   String? _target;
   Translation? _translation;
@@ -100,6 +104,9 @@ class _MainWindowState extends State<MainWindow> {
       case 'pack-progress':
         final progress = readProgress(event.data);
         setState(() => _progress[progress.id] = progress);
+      case 'shortcuts':
+        _shortcutRevision++;
+        _acceptShortcuts(readShortcuts(event.data));
       case 'plugins':
         _pluginRevision++;
         _acceptPlugins(readPlugins(event.data));
@@ -289,6 +296,31 @@ class _MainWindowState extends State<MainWindow> {
     });
   }
 
+  void _acceptShortcuts(ShortcutState state) => setState(() {
+    _shortcuts = state;
+    _shortcutsError = null;
+  });
+
+  Future<void> _loadShortcuts() async {
+    final revision = ++_shortcutRevision;
+    try {
+      final state = await api.shortcuts();
+      if (mounted && revision == _shortcutRevision) _acceptShortcuts(state);
+    } catch (error) {
+      if (!mounted || revision != _shortcutRevision) return;
+      if (error is DaemonException && error.code == 'not_found') {
+        _acceptShortcuts((
+          supported: false,
+          desktop: 'other',
+          reason: 'Çalışan daemon eski: kısayolları buradan değiştirmek için daemon\'ı güncelleyin.',
+          items: const [],
+        ));
+      } else {
+        setState(() => _shortcutsError = errorText(error));
+      }
+    }
+  }
+
   void _loadTab(int tab) {
     switch (tab) {
       case 0:
@@ -300,9 +332,11 @@ class _MainWindowState extends State<MainWindow> {
         if (_catalog == null) _loadCatalog();
       case 3:
         _loadPlugins();
+        _loadShortcuts();
       case 4:
         _loadConfig();
         _loadStatus();
+        _loadShortcuts();
     }
   }
 
@@ -1020,6 +1054,15 @@ class _MainWindowState extends State<MainWindow> {
                           api: api,
                           config: _config,
                           status: _status,
+                          shortcuts: _shortcuts,
+                          shortcutsError: _shortcutsError,
+                          onShortcutsChanged: (state) {
+                            _shortcutRevision++;
+                            _acceptShortcuts(state);
+                          },
+                          onReloadShortcuts: _loadShortcuts,
+                          focusShortcuts: _focusShortcuts,
+                          onShortcutsFocused: () => _focusShortcuts = false,
                           onSaved: () {
                             _loadConfig();
                             _loadStatus();

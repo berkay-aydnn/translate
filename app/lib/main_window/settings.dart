@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../api/daemon_client.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
+import 'shortcuts_card.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
@@ -12,12 +13,26 @@ class SettingsPage extends StatefulWidget {
     required this.config,
     required this.status,
     required this.onSaved,
+    this.shortcuts,
+    this.shortcutsError,
+    this.onShortcutsChanged,
+    this.onReloadShortcuts,
+    this.focusShortcuts = false,
+    this.onShortcutsFocused,
   });
 
   final DaemonClient api;
   final DaemonConfig? config;
   final DaemonStatus? status;
   final VoidCallback onSaved;
+  final ShortcutState? shortcuts;
+  final String? shortcutsError;
+  final ValueChanged<ShortcutState>? onShortcutsChanged;
+  final VoidCallback? onReloadShortcuts;
+
+  /// Açılışta Kısayollar kartına kaydır (Eklentiler'deki "Değiştir").
+  final bool focusShortcuts;
+  final VoidCallback? onShortcutsFocused;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -36,6 +51,7 @@ class _SettingsPageState extends State<SettingsPage> {
     for (final key in [..._keyFields, ..._numberFields.keys])
       key: TextEditingController(),
   };
+  final _shortcutsKey = GlobalKey();
   bool _saving = false;
   String? _feedback;
   bool _saved = false;
@@ -228,6 +244,14 @@ class _SettingsPageState extends State<SettingsPage> {
     final alternate = _draft['alternateLanguage'] ?? config.alternateLanguage;
     final provider = _draft['onlineProvider'] ?? config.onlineProvider;
     final dirty = _draft.isNotEmpty;
+    if (widget.focusShortcuts) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final target = _shortcutsKey.currentContext;
+        if (!mounted || target == null) return;
+        Scrollable.ensureVisible(target);
+        widget.onShortcutsFocused?.call();
+      });
+    }
     return Form(
       key: _form,
       child: Column(
@@ -246,8 +270,10 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           Expanded(
-            child: ListView(
-              children: [
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                 if (status != null) _statusCard(status),
                 const SectionLabel('Dil'),
                 _group([
@@ -273,8 +299,17 @@ class _SettingsPageState extends State<SettingsPage> {
                       _numberField('offlineIdleUnloadSeconds', 'sn'), width: 140),
                   _row('Geçmiş', 'Saklanacak çeviri sayısı (0 = kapalı).', _numberField('historyLimit', 'kayıt'), width: 140),
                 ]),
+                SectionLabel('Kısayollar', key: _shortcutsKey),
+                ShortcutsCard(
+                  api: widget.api,
+                  state: widget.shortcuts,
+                  error: widget.shortcutsError,
+                  onChanged: (state) => widget.onShortcutsChanged?.call(state),
+                  onReload: () => widget.onReloadShortcuts?.call(),
+                ),
                 const SizedBox(height: 16),
-              ],
+                ],
+              ),
             ),
           ),
         ],
