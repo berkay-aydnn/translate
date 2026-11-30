@@ -1,5 +1,6 @@
 pub mod deepl;
 pub mod google;
+pub mod google_cloud;
 
 use serde_json::Value;
 #[derive(Debug, Clone)]

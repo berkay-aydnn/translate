@@ -31,8 +31,9 @@ class _SettingsPageState extends State<SettingsPage> {
     'offlineIdleUnloadSeconds': 'Yerel modeli boşaltma süresi (sn)',
     'historyLimit': 'Geçmiş limiti',
   };
+  static const _keyFields = ['googleApiKey', 'deeplApiKey'];
   final _controllers = {
-    for (final key in ['deeplApiKey', ..._numberFields.keys])
+    for (final key in [..._keyFields, ..._numberFields.keys])
       key: TextEditingController(),
   };
   bool _saving = false;
@@ -74,7 +75,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final changes = <String, dynamic>{};
     for (final entry in _draft.entries) {
       final key = entry.key;
-      if (key == 'deeplApiKey' && entry.value.startsWith('••••')) continue;
+      if (_keyFields.contains(key) && entry.value.startsWith('••••')) continue;
       final value = _numberFields.containsKey(key)
           ? int.parse(entry.value)
           : entry.value;
@@ -164,6 +165,55 @@ class _SettingsPageState extends State<SettingsPage> {
     decoration: InputDecoration(suffixText: suffix),
   );
 
+  /// Seçili sağlayıcının anahtar satırı ve anahtar yoksa bilgi satırı.
+  List<Widget> _keyRows(DaemonConfig config, String provider) {
+    final google = provider == 'google';
+    if (google && config.hasGoogleApiKey == null) {
+      return [_notice('Çalışan daemon eski: Google Cloud anahtarı için daemon\'ı güncelleyin.')];
+    }
+    final key = google ? 'googleApiKey' : 'deeplApiKey';
+    final saved = google ? config.hasGoogleApiKey! : config.hasDeeplApiKey;
+    final missing = _draft[key]?.trim().isEmpty ?? !saved;
+    return [
+      _row(
+        google ? 'Google Cloud API anahtarı' : 'DeepL API anahtarı',
+        google
+            ? 'Cloud Translation API etkin olmalı. Kullanım Google hesabınıza yansır.'
+            : 'Ücretsiz plan: ayda 500.000 karakter.',
+        TextFormField(
+          key: ValueKey(key),
+          controller: _controllers[key],
+          obscureText: true,
+          enabled: !_saving,
+          autocorrect: false,
+          enableSuggestions: false,
+          // Maskeli değerin üstüne yazılanlar gönderilmez; sessizce kaybolmasın.
+          validator: (value) => value != null && value.contains('•') && value != config.fields[key]
+              ? 'Alanı temizleyip anahtarı girin'
+              : null,
+          onChanged: (value) => setState(() => _draft[key] = value),
+          decoration: InputDecoration(hintText: google ? 'AIza…' : 'xxxxxxxx:fx'),
+        ),
+        width: 260,
+      ),
+      if (missing) _notice('Anahtar girilmedi: çeviriler çevrimdışı yapılır'),
+    ];
+  }
+
+  Widget _notice(String text) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          const Icon(Icons.info_outline, size: 18, color: AppTheme.offline),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant))),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final config = widget.config;
@@ -204,23 +254,13 @@ class _SettingsPageState extends State<SettingsPage> {
                 ]),
                 const SectionLabel('Çeviri motoru'),
                 _group([
-                  _row('Motor', 'Otomatik: internet varsa çevrimiçi, yoksa yerel model.',
+                  _row('Motor', 'Otomatik: anahtar ve internet varsa çevrimiçi, yoksa yerel model.',
                       _segmented('engine', const {'auto': 'Otomatik', 'online': 'Çevrimiçi', 'offline': 'Yerel'}, _draft['engine'] ?? config.engine),
                       width: 280),
-                  _row('Çevrimiçi sağlayıcı', 'Google anahtarsız ve sınırsızdır. DeepL için API anahtarı gerekir.',
-                      _segmented('onlineProvider', const {'google': 'Google', 'deepl': 'DeepL'}, provider)),
-                  if (provider == 'deepl')
-                    _row('DeepL API anahtarı', 'Ücretsiz plan: ayda 500.000 karakter.',
-                        TextFormField(
-                          controller: _controllers['deeplApiKey'],
-                          obscureText: true,
-                          enabled: !_saving,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          onChanged: (value) => setState(() => _draft['deeplApiKey'] = value),
-                          decoration: const InputDecoration(hintText: 'xxxxxxxx:fx'),
-                        ),
-                        width: 260),
+                  _row('Çevrimiçi sağlayıcı', 'Çevrimiçi çeviri kendi API anahtarınızla yapılır.',
+                      _segmented('onlineProvider', const {'google': 'Google Cloud', 'deepl': 'DeepL'}, provider),
+                      width: 260),
+                  ..._keyRows(config, provider),
                   _row('Çevrimiçi zaman aşımı', 'Bu süre aşılırsa yerel modele geçilir.', _numberField('onlineTimeoutMs', 'ms'), width: 140),
                 ]),
                 const SectionLabel('Kaynak kullanımı'),
