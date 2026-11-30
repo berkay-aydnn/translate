@@ -118,12 +118,12 @@ impl Daemon {
     fn send(&self, method: &str, path: &str, body: &str) -> std::io::Result<TcpStream> {
         let mut s = TcpStream::connect(("127.0.0.1", self.port))?;
         s.set_read_timeout(Some(Duration::from_secs(150)))?;
-        write!(
-            s,
+        let request = format!(
             "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
             self.port,
             body.len()
-        )?;
+        );
+        s.write_all(request.as_bytes())?;
         Ok(s)
     }
     fn try_call(&self, method: &str, path: &str, body: &str) -> Option<(u16, Value)> {
@@ -236,9 +236,11 @@ fn event_streams_cannot_lock_out_other_requests() {
     for _ in 0..80 {
         let mut c = d.send("GET", "/v1/events", "").unwrap();
         c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        // Her istemci bir yanıt (200 ya da 503) alana kadar bekle.
-        let _ = c.read(&mut [0; 512]);
-        streams.push(c);
+        // 503 alan istemci bağlantısını bırakır, 200 alan açık tutar.
+        let mut buf = [0; 512];
+        if c.read(&mut buf).is_ok_and(|n| buf[..n].starts_with(b"HTTP/1.1 200")) {
+            streams.push(c);
+        }
     }
     let reply = d.try_call("GET", "/v1/health", "");
     assert_eq!(reply.map(|r| r.0), Some(200), "olay akışları bütün bağlantıları doldurdu");

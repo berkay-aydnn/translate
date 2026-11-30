@@ -310,10 +310,15 @@ impl Hub {
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<u64, mpsc::SyncSender<Msg>>> {
         self.clients.lock().unwrap_or_else(|e| e.into_inner())
     }
-    fn add(&self, tx: mpsc::SyncSender<Msg>) -> u64 {
+    /// Sınır doluysa `None`.
+    fn add(&self, tx: mpsc::SyncSender<Msg>, max: usize) -> Option<u64> {
+        let mut clients = self.lock();
+        if clients.len() >= max {
+            return None;
+        }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        self.lock().insert(id, tx);
-        id
+        clients.insert(id, tx);
+        Some(id)
     }
     fn remove(&self, id: u64) {
         self.lock().remove(&id);
@@ -340,6 +345,8 @@ struct Limits {
     write: Duration,
     ping: Duration,
     max_connections: usize,
+    /// Uzun ömürlü olay akışları bütün bağlantıları doldurup istekleri kilitlemesin.
+    max_streams: usize,
 }
 
 impl Default for Limits {
@@ -351,6 +358,7 @@ impl Default for Limits {
             write: Duration::from_secs(10),
             ping: Duration::from_secs(25),
             max_connections: 64,
+            max_streams: 32,
         }
     }
 }
@@ -466,13 +474,16 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
+fn busy() -> AppError {
+    AppError::new(503, "busy", "Sunucu meşgul; birazdan yeniden deneyin")
+}
+
 /// Kabul iş parçacığında çalışır; bu yüzden bekleme süreleri çok kısadır.
 fn reject_busy(mut stream: TcpStream) {
     let short = Some(Duration::from_millis(100));
     let _ = stream.set_write_timeout(short);
     let _ = stream.set_read_timeout(short);
-    let err = AppError::new(503, "busy", "Sunucu meşgul; birazdan yeniden deneyin");
-    let _ = stream.write_all(&response_bytes(503, &error_body(&err), false, false));
+    let _ = stream.write_all(&response_bytes(503, &error_body(&busy()), false, false));
     let _ = stream.shutdown(Shutdown::Write);
     // Okunmamış veriyle kapatmak RST üretir ve yanıt kaybolabilir.
     let _ = stream.read(&mut [0; 4096]);
@@ -851,7 +862,11 @@ impl Conn {
         if self.stream.set_read_timeout(None).is_err() {
             return;
         }
-        let id = server.hub.add(tx.clone());
+        let Some(id) = server.hub.add(tx.clone(), server.limits.max_streams) else {
+            let err = busy();
+            let _ = self.reply(server, err.status, &error_body(&err), false, false);
+            return;
+        };
         let spawned = thread::Builder::new().name("sse-read".into()).stack_size(64 * 1024).spawn(move || {
             let mut sink = [0; 512];
             loop {
@@ -911,6 +926,7 @@ mod tests {
             write: Duration::from_secs(2),
             ping: Duration::from_secs(20),
             max_connections: 64,
+            max_streams: 64,
         }
     }
 
