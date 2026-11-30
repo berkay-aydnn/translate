@@ -24,6 +24,11 @@ const SYSTEM_UNIT: &str = "/usr/lib/systemd/user/translate.service";
 const UNIT_MARKER: &str = "# translate-cli setup tarafından yazıldı";
 pub(crate) const DESKTOP_MARKER: &str = "X-Translate-Setup=true";
 const APP_ID: &str = "dev.berkay.translate_app.desktop";
+/// Paketsiz kurulumda hicolor temasına yazılan simgeler (`packaging/assets`'ten üretilir).
+const ICONS: [(&str, &[u8]); 2] = [
+    ("scalable/apps/dev.berkay.translate_app.svg", include_bytes!("../assets/dev.berkay.translate_app.svg")),
+    ("256x256/apps/dev.berkay.translate_app.png", include_bytes!("../assets/dev.berkay.translate_app.png")),
+];
 const RULE: &str = "translate-popup";
 /// Eski Node kurulumundan kenara alınan dosyaların eki.
 const NODE_BACKUP: &str = "node-yedek";
@@ -396,8 +401,9 @@ impl Setup<'_, '_> {
     }
 
     /// İçerik aynıysa dokunmaz; değiştiyse (ya da dry-run'da değişecekse) `true`.
-    fn write(&mut self, file: &Path, content: &str) -> Result<bool> {
-        if fs::read(file).is_ok_and(|old| old == content.as_bytes()) {
+    fn write(&mut self, file: &Path, content: impl AsRef<[u8]>) -> Result<bool> {
+        let content = content.as_ref();
+        if fs::read(file).is_ok_and(|old| old == content) {
             return Ok(false);
         }
         if !self.skip(&format!("yazılacak: {}", file.display())) {
@@ -645,18 +651,44 @@ impl Setup<'_, '_> {
         if packaged {
             return Ok(());
         }
+        self.install_icons()?;
         if self.appimage().is_none() && !self.ctx.paths.app_dir.join("translate_app").is_file() {
             self.warn("Flutter arayüzü kurulu değil. Popup yerine bildirim kullanılacak.");
             return Ok(());
         }
         let content = format!(
             "[Desktop Entry]\nType=Application\nName=Çeviri\nComment=Çeviri ayarları, dil paketleri ve geçmiş\n\
-             Exec={} open\nIcon=accessories-dictionary\nCategories=Utility;Office;\n\
+             Exec={} open\nIcon=dev.berkay.translate_app\nCategories=Utility;Office;\n\
              StartupWMClass=dev.berkay.translate_app\n{DESKTOP_MARKER}\n",
             desktop_quote(cli)?
         );
         self.write(&self.desktop_file(APP_ID), &content)?;
         Ok(())
+    }
+
+    fn icon_dir(&self) -> PathBuf {
+        self.ctx.data_home.join("icons/hicolor")
+    }
+
+    fn install_icons(&mut self) -> Result<()> {
+        let mut changed = false;
+        for (rel, data) in ICONS {
+            changed |= self.write(&self.icon_dir().join(rel), data)?;
+        }
+        if changed {
+            self.refresh_icon_cache();
+        }
+        Ok(())
+    }
+
+    /// GTK önbelleği varsa yeni simge ancak yenilenince görünür; yoksa oluşturulmaz.
+    fn refresh_icon_cache(&mut self) {
+        let dir = self.icon_dir();
+        if !self.options.dry_run && dir.join("icon-theme.cache").is_file() {
+            if let Some(dir) = dir.to_str() {
+                self.call("gtk-update-icon-cache", &["-q", "-t", "-f", dir], CHANGE);
+            }
+        }
     }
 
     fn install_shortcuts(&mut self, cli: &Path) -> Result<()> {
@@ -886,6 +918,10 @@ impl Setup<'_, '_> {
                 self.restore(&file)?;
             }
         }
+        for (rel, _) in ICONS {
+            self.delete(&self.icon_dir().join(rel))?;
+        }
+        self.refresh_icon_cache();
         let app = self.ctx.paths.app_dir.clone();
         if backups(&app, NODE_BACKUP).0.is_some() {
             self.restore(&app)?;
@@ -1192,6 +1228,8 @@ G="$group" K="$key" V="$value" D="$delete" awk '
 
     const UNIT_REL: &str = "home/.config/systemd/user/translate.service";
     const POPUP_REL: &str = "home/.local/share/applications/dev.berkay.translate-popup.desktop";
+    const SVG_REL: &str = "home/.local/share/icons/hicolor/scalable/apps/dev.berkay.translate_app.svg";
+    const PNG_REL: &str = "home/.local/share/icons/hicolor/256x256/apps/dev.berkay.translate_app.png";
     const OCR_REL: &str = "home/.local/share/applications/dev.berkay.translate-ocr.desktop";
     const POPUP_KEYS: &str = "state/kga/dev.berkay.translate-popup.desktop";
     const OCR_KEYS: &str = "state/kga/dev.berkay.translate-ocr.desktop";
@@ -1235,6 +1273,10 @@ G="$group" K="$key" V="$value" D="$delete" awk '
         assert!(unit.starts_with(UNIT_MARKER));
         assert!(unit.contains(&format!("\nExecStart={} daemon\n", w.exe.display())));
         assert!(w.get(POPUP_REL).contains(&format!("\nExec={} popup\n", w.exe.display())));
+        for icon in [SVG_REL, PNG_REL] {
+            assert!(w.has(icon), "{icon}");
+        }
+        assert!(w.get(POPUP_REL).contains("\nIcon=dev.berkay.translate_app\n"));
         assert!(!w.has(APP_REL), "arayüz yokken menü girdisi yazılmaz");
         let rules = w.get(KWIN_REL);
         assert!(rules.contains("[General]\nOrder=abc,def,translate-popup\ncount=2\n[abc]\nDescription=Başka kural\nabove=true\n[def]\ntitle=x\n"), "{rules}");
@@ -1261,6 +1303,7 @@ G="$group" K="$key" V="$value" D="$delete" awk '
 
         w.ok(&["--remove"]);
         assert!(!w.has(UNIT_REL) && !w.has(POPUP_REL) && !w.has(OCR_REL));
+        assert!(!w.has(SVG_REL) && !w.has(PNG_REL));
         assert!(!w.has(POPUP_KEYS) && !w.has(OCR_KEYS) && !w.has("home/.config/translate/shortcuts.json"));
         let rules = w.get(KWIN_REL);
         assert!(rules.contains("Order=abc,def\n") && rules.contains("Description=Başka kural"), "{rules}");
@@ -1354,6 +1397,7 @@ G="$group" K="$key" V="$value" D="$delete" awk '
         }
         assert!(!w.has(UNIT_REL), "paketli kurulumda kullanıcı servisi yazılmaz");
         assert!(!w.has("home/.local/bin/translate-cli") && !w.has(APP_REL) && !w.has(app));
+        assert!(!w.has(SVG_REL), "simge pakettedir");
         assert!(w.has(&format!("{app}.node-yedek/translate_app")));
         assert!(w.get(POPUP_REL).contains(DESKTOP_MARKER));
         assert!(w.log().contains("reenable"));
@@ -1476,6 +1520,11 @@ G="$group" K="$key" V="$value" D="$delete" awk '
         fs::remove_file(w.at("bin/systemctl")).unwrap();
         assert!(w.run(&[]).0.unwrap_err().message.contains("--no-service"));
         assert!(w.ok(&["--no-service"]).contains("Kurulum tamam"));
+    }
+
+    #[test]
+    fn embedded_icon_matches_packaging() {
+        assert_eq!(fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../packaging/assets/dev.berkay.translate_app.svg")).unwrap(), ICONS[0].1);
     }
 
     #[test]

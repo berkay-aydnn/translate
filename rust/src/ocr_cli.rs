@@ -598,7 +598,7 @@ fn notify(message: &str, title: &str, original: Option<&str>) {
         body.push_str(&format!("\n\n<i>{}</i>", escape_markup(&shorten(original, 280))));
     }
     let mut command = Command::new("notify-send");
-    command.args(["--app-name=Translate", "--icon=accessories-dictionary", "--", title, &body]);
+    command.args(["--app-name=Translate", "--icon=dev.berkay.translate_app", "--", title, &body]);
     match exec(&mut command, Some(NOTIFY_TIMEOUT)) {
         Ok(out) if out.status.success() => {}
         Err(ExecError::Interrupted) => {}
@@ -826,7 +826,7 @@ printf PNG > "$5""#;
         assert_eq!(f.log("log.kde"), format!("{}\n", f.path("xdg/kdeglobals").display()));
         assert_eq!(
             f.log("log.notify"),
-            "[--app-name=Translate][--icon=accessories-dictionary][--][Ekrandan çeviri (en → tr)][Merhaba &amp; &lt;dünya&gt;\n\n<i>Hello &lt;wor ld&gt;</i>]"
+            "[--app-name=Translate][--icon=dev.berkay.translate_app][--][Ekrandan çeviri (en → tr)][Merhaba &amp; &lt;dünya&gt;\n\n<i>Hello &lt;wor ld&gt;</i>]"
         );
         assert!(f.temp_is_empty());
     }

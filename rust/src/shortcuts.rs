@@ -344,7 +344,7 @@ impl Id {
 
     pub(crate) fn desktop_entry(self, cli: &Path) -> Result<String> {
         Ok(format!(
-            "[Desktop Entry]\nType=Application\nName={}\nComment={}\nExec={} {}\nIcon=accessories-dictionary\n\
+            "[Desktop Entry]\nType=Application\nName={}\nComment={}\nExec={} {}\nIcon=dev.berkay.translate_app\n\
              NoDisplay=true\nStartupNotify=false\nX-KDE-GlobalAccel-CommandShortcut=true\n{DESKTOP_MARKER}\n",
             self.action(),
             self.comment(),

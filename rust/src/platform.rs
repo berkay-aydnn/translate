@@ -260,7 +260,7 @@ fn truncate_utf16(s: &str, max: usize) -> &str {
 fn notify_with(env: &Env, title: &str, body: &str) -> Option<String> {
     let args = [
         "--app-name=Translate",
-        "--icon=accessories-dictionary",
+        "--icon=dev.berkay.translate_app",
         "--expire-time=8000",
         title,
         truncate_utf16(body, 1500),
@@ -416,7 +416,7 @@ mod tests {
         write_script(&dir.path().join("notify-send"), &format!("printf '%s\\n' \"$@\" > '{}'", got.display()));
         assert_eq!(notify_with(&env, "Başlık", &"ş".repeat(1600)), None);
         let expected = format!(
-            "--app-name=Translate\n--icon=accessories-dictionary\n--expire-time=8000\nBaşlık\n{}\n",
+            "--app-name=Translate\n--icon=dev.berkay.translate_app\n--expire-time=8000\nBaşlık\n{}\n",
             "ş".repeat(1500)
         );
         assert_eq!(fs::read_to_string(got).unwrap(), expected);

@@ -24,7 +24,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-const ICON: &str = "accessories-dictionary";
+/// Simge temasına güvenilmez (bazı temalarda karşılığı yok): pixmap'ler ikilidedir.
+const PIXMAPS: [(i32, &[u8]); 4] = [
+    (22, include_bytes!("../assets/tray-22.argb")),
+    (32, include_bytes!("../assets/tray-32.argb")),
+    (48, include_bytes!("../assets/tray-48.argb")),
+    (64, include_bytes!("../assets/tray-64.argb")),
+];
 const TITLE: &str = "Çeviri";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_RESPONSE: u64 = 1024 * 1024;
@@ -134,6 +140,10 @@ fn item(label: &str, activate: impl Fn(&mut TranslateTray) + Send + 'static) -> 
     StandardItem { label: label.into(), activate: Box::new(activate), ..Default::default() }.into()
 }
 
+fn pixmaps() -> Vec<ksni::Icon> {
+    PIXMAPS.iter().map(|&(size, data)| ksni::Icon { width: size, height: size, data: data.to_vec() }).collect()
+}
+
 impl ksni::Tray for TranslateTray {
     fn id(&self) -> String {
         "translate".into()
@@ -144,13 +154,17 @@ impl ksni::Tray for TranslateTray {
     }
 
     fn icon_name(&self) -> String {
-        ICON.into()
+        String::new()
+    }
+
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        pixmaps()
     }
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
-            icon_name: ICON.into(),
-            icon_pixmap: Vec::new(),
+            icon_name: String::new(),
+            icon_pixmap: pixmaps(),
             title: TITLE.into(),
             description: format!("Motor: {}", self.engine.tooltip_label()),
         }
@@ -671,11 +685,20 @@ mod tests {
     fn identity_and_tooltip_follow_engine() {
         let (mut t, _queue) = tray(Path::new("/yok"));
         assert_eq!((t.id().as_str(), t.title().as_str()), ("translate", "Çeviri"));
-        assert_eq!(t.icon_name(), "accessories-dictionary");
+        assert_eq!(t.icon_name(), "");
+        let icons = t.icon_pixmap();
+        assert_eq!(icons.iter().map(|i| i.width).collect::<Vec<_>>(), [22, 32, 48, 64]);
+        for i in &icons {
+            assert_eq!((i.width, i.data.len() as i32), (i.height, i.width * i.height * 4));
+            // ARGB: köşe saydam, merkez opak.
+            let alpha = |x: i32, y: i32| i.data[((y * i.width + x) * 4) as usize];
+            assert_eq!((alpha(0, 0), alpha(i.width / 2, i.height / 2)), (0, 255));
+        }
         const { assert!(!TranslateTray::MENU_ON_ACTIVATE) };
         for (engine, label) in Engine::ALL.into_iter().zip(["Otomatik", "Çevrimiçi", "Çevrimdışı"]) {
             t.engine = engine;
             let tip = t.tool_tip();
+            assert!(tip.icon_name.is_empty() && tip.icon_pixmap.len() == 4);
             assert_eq!((tip.title.as_str(), tip.description), ("Çeviri", format!("Motor: {label}")));
         }
         assert!(t.watcher_offline(OfflineReason::No), "watcher gidince süreç açık kalır");
