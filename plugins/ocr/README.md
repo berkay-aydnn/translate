@@ -4,7 +4,7 @@ Kısayola bastığınızda ekranda bir bölge seçersiniz. Eklenti, o bölgedeki
 
 ## Fedora kurulumu
 
-Node.js 20 veya üzeri ve çalışan Translate daemon’u gerekir. KDE Plasma 6 Wayland için Spectacle kullanın. Eklenti Spectacle'ı kendi geçici ayarıyla "fareyi bırakınca yakala" modunda açar: bölgeyi sürükleyip bıraktığınız anda yakalanır, Enter ile onay gerekmez. Sizin Spectacle ayarlarınız değişmez.
+Çalışan Translate daemon’u gerekir; OCR `translate-cli` içindedir, Node.js gerekmez. KDE Plasma 6 Wayland için Spectacle kullanın. Eklenti Spectacle'ı kendi geçici ayarıyla "fareyi bırakınca yakala" modunda açar: bölgeyi sürükleyip bıraktığınız anda yakalanır, Enter ile onay gerekmez. Sizin Spectacle ayarlarınız değişmez.
 
 ```sh
 sudo dnf install spectacle tesseract tesseract-langpack-eng tesseract-langpack-tur
@@ -34,14 +34,16 @@ Dosyayı oluşturup aşağıdaki ayarı ekleyin. Dosya zaten varsa diğer eklent
 ## KDE kısayolu
 
 1. Sistem Ayarları’nda **Klavye → Kısayollar** sayfasını açın.
-2. **Yeni Ekle → Komut veya Betik** ile aşağıdaki komutu ekleyin. Depo yolunu kendi kurulumunuza göre düzenleyin. KDE oturumunun `PATH` değişkeninde Node yoksa `node` yerine çalıştırılabilir dosyanın tam yolunu girin.
+2. **Yeni Ekle → Komut veya Betik** ile aşağıdaki komutu ekleyin. KDE oturumunun `PATH` değişkeninde `translate-cli` yoksa tam yolunu (AppImage’da AppImage dosyasının yolunu) girin.
 3. Komuta bir tuş birleşimi atayın. Kısayola bastıktan sonra çevrilecek bölgeyi sürükleyerek seçin.
 
 ```sh
 translate-cli ocr
-# ya da doğrudan: node "<depo yolu>/plugins/ocr/bin/translate-ocr.js" --notify
+# ya da daemon’un OCR sürecini doğrudan çalıştırın: translate-cli ocr-cli --notify
 ```
+
+Bu dizindeki JavaScript dosyaları eski sürümden kalmadır; kullanılmaz.
 
 ## Testler
 
-`plugins/ocr` dizininde `node --test` çalıştırın. Testler Tesseract, ekran yakalama araçları veya çalışan bir daemon gerektirmez.
+`rust` dizininde `cargo test ocr` çalıştırın. Testler Tesseract, ekran yakalama araçları veya çalışan bir daemon gerektirmez.

@@ -13,7 +13,8 @@ Bu dizin, Rust tabanlı `translate-cli` daemon/CLI ikilisini ve Flutter arayüz�
 grep -qw avx2 /proc/cpuinfo && echo "AVX2 destekleniyor" || echo "AVX2 yok"
 ```
 
-AVX2 bulunmayan işlemcilerde ikili çalışırken `SIGILL` (geçersiz yönerge) hatası alınabilir.
+AVX2 bulunmayan işlemcilerde daemon çalışır; çevrimdışı çeviri isteği "bu işlemci AVX2 desteklemediği için çevrimdışı çeviri
+kullanılamıyor" hatasıyla döner (`SIGILL` ile çökme olmaz). Kendi DeepL ya da Google Cloud anahtarınızla çevrimiçi çeviri kullanılabilir.
 
 ## Paket Yerleşimi (RPM / DEB)
 
@@ -33,12 +34,15 @@ AVX2 bulunmayan işlemcilerde ikili çalışırken `SIGILL` (geçersiz yönerge)
 
 Paket kurulduktan sonra (ör. `sudo dnf install ./translate-*.rpm` veya `sudo apt install ./translate_*_amd64.deb`) aşağıdaki adımları kendi kullanıcınızla (`sudo` olmadan) çalıştırın:
 
-### 1. systemd kullanıcı servisini etkinleştirme
+### 1. Kullanıcı kurulumu
 
 ```bash
-systemctl --user daemon-reload
-systemctl --user enable --now translate.service
+translate-cli setup                      # --shortcut Alt+Q (varsayılan), --no-service, --no-shortcut, --dry-run
 ```
+
+Komut `/usr/lib/systemd/user/translate.service` servisini etkinleştirip başlatır, KDE Plasma ya da GNOME'da `translate-cli popup`
+kısayolunu atar ve KDE'de popup için KWin kuralını ekler. Tekrar çalıştırılabilir; `translate-cli setup --remove` geri alır.
+Diğer masaüstlerinde (Sway, Hyprland, i3, XFCE vb.) kısayol yapılandırmanıza `translate-cli popup` komutunu elle ekleyin.
 
 Durum ve günlük kontrolü:
 
@@ -49,7 +53,7 @@ journalctl --user -u translate.service -n 30
 
 ### 2. Çevrimdışı dil paketlerini kurma
 
-Çevrimdışı çeviri için istediğiniz dil çiftlerini (ör. İngilizce ↔ Türkçe, ~45 MB) indirin:
+`setup` paket kurmaz. İstediğiniz dil çiftlerini (ör. İngilizce ↔ Türkçe, ~45 MB) indirin ya da uygulamayı açıp kurun:
 
 ```bash
 translate-cli packs install en-tr tr-en
@@ -57,16 +61,7 @@ translate-cli packs install en-tr tr-en
 
 Diğer tüm dil çiftlerini görmek için: `translate-cli packs available`.
 
-### 3. Klavye kısayolu atama (`translate-cli popup`)
-
-Seçili metni anında çevirmek için masaüstü ortamınızda `translate-cli popup` komutuna bir kısayol (ör. `Alt+Q`) atayın:
-
-- **KDE Plasma:** *Sistem Ayarları → Klavye → Kısayollar → Yeni Ekle → Komut...* → Komut: `translate-cli popup` (ya da uygulama listesindeki **Çeviri → Seçimi Çevir (Popup)** eylemine kısayol atayın).
-  - İsteğe bağlı (Wayland'de popup'ın imleç altında ve başlık çubuksuz açılması için): *Sistem Ayarları → Pencere Yönetimi → Pencere Kuralları* altında pencere sınıfı `dev.berkay.translate_app` ve başlığı `Çeviri Popup` için *Yerleşim: Farenin altında (Zorla)*, *Diğerlerinin üstünde tut: Evet*, *Başlık çubuğu ve çerçeve yok: Evet* kuralını ekleyebilirsiniz.
-- **GNOME:** *Ayarlar → Klavye → Kısayolları Görüntüle ve Özelleştir → Özel Kısayollar* → Komut: `translate-cli popup`.
-- **Diğer masaüstleri / pencere yöneticileri (Sway, Hyprland, i3, XFCE vb.):** Kısayol yapılandırmanıza `translate-cli popup` komutunu ekleyin.
-
-### 4. İsteğe bağlı sistem araçları
+### İsteğe bağlı sistem araçları
 
 Pano okuma, OCR (ekrandan çeviri) ve ekran bölgesi seçimi için ilgili araçların kurulu olduğundan emin olun (paketlerde önerilen bağımlılık olarak tanımlıdır):
 
@@ -74,34 +69,20 @@ Pano okuma, OCR (ekrandan çeviri) ve ekran bölgesi seçimi için ilgili araçl
 - **OCR:** `tesseract` + `eng` ve `tur` dil verileri (`tesseract-langpack-eng`/`tur` Fedora'da; `tesseract-ocr-eng`/`tur` Debian/Ubuntu'da)
 - **Bölge seçimi (OCR):** `spectacle` / `kde-spectacle` veya `grim` + `slurp` (Wayland) veya `maim` (X11)
 
-## Eski Kurulumdan Geçiş ve Çakışma Uyarısı
+## Eski Kurulumdan Geçiş
 
-Daha önce `./scripts/install-linux.sh` (eski Node.js veya kullanıcı-içi kurulum) ile kurulum yaptıysanız aşağıdaki dosyalar sistem paketiyle **çakışır ve öncelik alır**:
-
-- `~/.local/bin/translate-cli` (`PATH` içinde `/usr/bin/translate-cli`'dan önce gelir)
-- `~/.config/systemd/user/translate.service` (`/usr/lib/systemd/user/translate.service` dosyasını gölgeler)
-- `~/.local/share/translate/app/translate_app` (`translate-cli`, kullanıcı dizinindeki arayüzü `/usr/lib/translate/app/translate_app` yerine öncelikli çalıştırır)
-- `~/.local/share/applications/dev.berkay.translate_app.desktop` ve `dev.berkay.translate-popup.desktop`
-
-Sistem paketine geçmeden önce eski kurulumu kaldırın (ayarlarınız `~/.config/translate` ve kurulu dil paketleriniz `~/.local/share/translate/packs` **korunur**):
+Eski Node.js (ya da kaynaktan kullanıcı-içi) kurulumunun dosyaları sistem paketinden **önceliklidir**. Paketi kurduktan sonra
+sistemdeki ikiliyle `setup` çalıştırın (`PATH`'te eski sarmalayıcı öne geçtiği için tam yolu yazın):
 
 ```bash
-./scripts/uninstall-linux.sh
+/usr/bin/translate-cli setup
 ```
 
-Veya eski kurulum dosyalarını elle temizleyin:
+Eski Node kurulumu bulunursa `setup` şunları silmeden `.node-yedek` adıyla taşır ve ekrana yazar:
+`~/.config/systemd/user/translate.service`, `~/.local/bin/translate-cli`, bunu çağıran `.desktop` başlatıcıları ve
+`~/.local/share/translate/app`. Ayarlar, dil paketleri ve geçmiş korunur. `translate-cli setup --remove` taşınanları geri koyar.
 
-```bash
-systemctl --user disable --now translate.service 2>/dev/null || true
-rm -f ~/.config/systemd/user/translate.service \
-      ~/.local/bin/translate-cli \
-      ~/.local/share/applications/dev.berkay.translate_app.desktop \
-      ~/.local/share/applications/dev.berkay.translate-popup.desktop
-rm -rf ~/.local/share/translate/daemon ~/.local/share/translate/plugins ~/.local/share/translate/app
-systemctl --user daemon-reload
-```
-
-Ardından sistem paketini kurup `systemctl --user enable --now translate.service` ile yeni Rust servisini başlatın.
+Kaynaktan **Rust** sürümü kurduysanız paketi kullanmadan önce `./scripts/uninstall-linux.sh` çalıştırın.
 
 ## AppImage Kullanımı ve Kısıtları
 
@@ -121,14 +102,16 @@ FUSE bulunmayan ortamlarda (ör. konteyner veya FUSE2 eksik sistemler) `--appima
 ### AppImage Kısıtları (Servis, Kısayol ve Mount Ömrü)
 
 1. **Mount sökülünce daemon sınırı:** Kısa ömürlü bir komut (ör. `./Translate.AppImage "Hello"` veya `./Translate.AppImage popup`) daemon çalışmıyorken çalıştırılırsa `translate-cli`, arka planda kendi `/proc/self/exe` yolundan bir daemon başlatmaya çalışır. Ancak kısa komut sonlandığında AppImage FUSE bağlamı (`/tmp/.mount_*`) veya `--appimage-extract-and-run` geçici dizini sökülüp temizlenir; bu durumda arka planda kalan daemon ya da sonradan açacağı `engine-worker` / `translate_app` süreçleri çalışamaz veya ölür.
-   - **Çözüm A (Önerilen — ön planda kalıcı daemon):** Daemon'u ayrı ve kalıcı bir süreç olarak çalıştırın (ör. kendi kullanıcı `systemd` servisinizde `ExecStart=/mutlak/yol/Translate-<sürüm>-x86_64.AppImage daemon` şeklinde); böylece FUSE bağlamı daemon yaşadığı sürece açık kalır.
+   - **Çözüm A (Önerilen):** `./Translate-<sürüm>-x86_64.AppImage setup` çalıştırın. Yazılan kullanıcı servisi
+     `ExecStart=<AppImage yolu> daemon` kullanır; AppImage bağlamı daemon yaşadığı sürece açık kalır. AppImage taşınırsa komutu yineleyin.
    - **Çözüm B (Bir kez çıkarıp kullanma):** FUSE sınırlaması olmadan kalıcı kullanım için AppImage'ı bir dizine çıkarın:
      ```bash
      ./Translate-<sürüm>-x86_64.AppImage --appimage-extract
      mv squashfs-root ~/.local/opt/translate-appimage
-     # Daemon ve kısayollar ~/.local/opt/translate-appimage/AppRun üzerinden güvenle çalışır
+     ~/.local/opt/translate-appimage/usr/bin/translate-cli setup
      ```
-2. **Masaüstü entegrasyonu:** AppImage sisteme `systemd` servisi veya `.desktop` dosyası kurmaz. Sistem servisi, uygulama menüsü ve kısayol entegrasyonu için bu adımları elle eklemeniz (ya da AppImageLauncher kullanmanız) gerekir; tam masaüstü entegrasyonu için RPM veya DEB paketleri önerilir.
+2. **Masaüstü entegrasyonu:** AppImage kendiliğinden bir şey kurmaz. `setup`, kullanıcı servisini, kısayolu, KWin kuralını ve
+   uygulama menüsü girdisini yazar (simge sistem temasından alınır). Tam masaüstü entegrasyonu için RPM veya DEB paketleri önerilir.
 3. **Sistem kütüphaneleri:** AppImage, GTK3 (`libgtk-3`), `libstdc++`, `libnotify` (`notify-send`) ve isteğe bağlı pano/OCR araçlarını ana sistemden kullanır.
 
 ## Paketleri Derleme ve Doğrulama

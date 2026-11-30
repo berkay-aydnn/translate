@@ -48,6 +48,7 @@ export const ACCEPTED_DIFFS = {
   googleApiKey: 'Dağıtılan sürümde resmî olmayan Google uç noktası yok; Google Cloud kullanıcının anahtarıyla çalışır. Rust ayarlarında ve config görünümünde googleApiKey (deeplApiKey ardından) ile hasGoogleApiKey (en sonda) bulunur, JS\'te yoktur.',
   statusOnline: 'Rust status.online, seçili sağlayıcının anahtarı yoksa ya da engine offline ise false döner (çevrimiçi çeviri yapılamaz); JS anahtarsız uç noktayı kullandığından true der.',
   onlyRustNoApiKey: 'engine:"online" ve anahtar yokken Rust 400 no_api_key döner; JS anahtarsız uç noktaya istek atacağından yalnız Rust sınanır.',
+  setupCommand: 'translate-cli setup yalnız Rust sürümünde var (paketli kurulumda kullanıcı servisi, kısayol ve KWin kuralı; JS bunu scripts/install-linux.sh ile yapardı). Yardım metnindeki iki setup satırı karşılaştırmadan önce çıkarılır.',
   cliDaemonStart: 'ensureDaemon test edilmez; tüm uyumluluk testleri önceden başlatılmış daemon üstünden yürür.',
 };
 
@@ -907,13 +908,22 @@ async function runCompatSuite() {
             assert.ok(rLines[i + 1].startsWith('   '), `CLI ${label} girinti satırı ${i + 1}`);
           }
         } else {
+          if (opts.rustStdout) r.stdout = opts.rustStdout(r.stdout);
           assert.equal(r.stdout, j.stdout, `CLI ${label}: stdout farkı\nJS:   ${JSON.stringify(j.stdout)}\nRUST: ${JSON.stringify(r.stdout)}`);
         }
       };
 
-      compareCli('help', ['help']);
-      compareCli('-h', ['-h']);
-      compareCli('--help', ['--help']);
+      // ACCEPTED_DIFFS.setupCommand
+      const setupHelp =
+        '  translate-cli setup [seçenekler]       Kullanıcı kurulumu: servis, kısayol, KWin kuralı\n' +
+        '      --shortcut Alt+Q  --no-service  --no-shortcut  --dry-run  --remove\n';
+      const withoutSetupHelp = (stdout) => {
+        assert.ok(stdout.includes(setupHelp), 'Rust yardım metninde setup satırları bekleniyordu');
+        return stdout.replace(setupHelp, '');
+      };
+      for (const flag of ['help', '-h', '--help']) {
+        compareCli(flag, [flag], { rustStdout: withoutSetupHelp });
+      }
       compareCli('status running', ['status'], { jsonStdout: true, normOpts: { sortPacks: true } });
       compareCli('config', ['config'], { jsonStdout: true });
       compareCli('config get', ['config', 'get'], { jsonStdout: true });
@@ -926,7 +936,7 @@ async function runCompatSuite() {
       compareCli('packs install invalid', ['packs', 'install', 'bad']);
       compareCli('packs bad sub', ['packs', 'foo']);
       compareCli('packs remove missing', ['packs', 'remove', 'fr-de']);
-      compareCli('empty text', ['t', '   ']);
+      compareCli('empty text', ['t', '   '], { rustStdout: withoutSetupHelp });
       compareCli('translate positional', ['--engine', 'offline', 'Good', 'morning.'], { translationStdout: true });
       compareCli('translate t --json', ['t', '--engine', 'offline', '--json', 'Good morning.'], {
         jsonStdout: true,

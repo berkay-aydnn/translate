@@ -15,13 +15,10 @@ Translate daemon’u için KDE StatusNotifierItem (`org.kde.StatusNotifierItem`)
 
 ## Gereksinimler
 
-- Node.js 20 veya üzeri
 - Oturum D-Bus veri yolu ve `org.kde.StatusNotifierWatcher` destekli masaüstü ortamı (KDE Plasma vb.)
-- Bağımlılık kurulumu:
 
-```sh
-cd plugins/tray && npm install
-```
+Eklenti `translate-cli` içindedir (`translate-cli tray`, daemon başlatır); Node.js ya da ek kurulum gerekmez.
+Bu dizindeki JavaScript dosyaları eski sürümden kalmadır; kullanılmaz.
 
 ## Nasıl açılır?
 
