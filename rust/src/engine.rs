@@ -5,6 +5,7 @@ use crate::{
 };
 use serde_json::{json, Value};
 use std::{
+    os::unix::process::CommandExt as _,
     io::{BufRead, BufReader, Write},
     path::PathBuf,
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
@@ -266,7 +267,12 @@ impl Shared {
     }
 
     fn spawn(self: &Arc<Self>) -> Result<Pipes> {
-        let mut child = Command::new(&self.worker_exe)
+        let mut command = Command::new(&self.worker_exe);
+        // "/proc/self/exe" görev yöneticisinde anlamsızdır.
+        if self.worker_exe.starts_with("/proc/self") {
+            command.arg0("translate-engine");
+        }
+        let mut child = command
             .arg("engine-worker")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

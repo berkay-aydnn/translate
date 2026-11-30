@@ -205,6 +205,8 @@ fn ocr_stops_when_the_client_disconnects() {
     let d = s.daemon();
     let client = d.send("POST", "/v1/ocr-translate", "{}").unwrap();
     eventually("bölge seçimi açıldı", Duration::from_secs(5), || s.running("60.25"));
+    let ocr = s.processes().into_iter().find(|(_, c)| c.contains("ocr-cli")).unwrap();
+    assert!(comm(ocr.0) == "translate-ocr" && ocr.1.starts_with("translate-ocr "), "{ocr:?}");
     assert_eq!(d.call("POST", "/v1/ocr-translate", "{}").1["error"]["code"], "ocr_busy");
     drop(client);
     eventually("bölge seçimi kapandı", Duration::from_secs(6), || !s.running("60.25") && !s.running("ocr-cli"));
@@ -265,6 +267,9 @@ fn shutdown_and_status_do_not_wait_for_a_long_translation() {
     let _client = d.send("POST", "/v1/translate", &body).unwrap();
     eventually("motor çalışıyor", Duration::from_secs(5), || s.running("engine-worker"));
     std::thread::sleep(Duration::from_millis(500));
+    let engine = s.processes().into_iter().find(|(_, c)| c.contains("engine-worker")).unwrap();
+    // Çekirdek adı 15 bayta kırpar.
+    assert!(comm(engine.0) == "translate-engin" && engine.1.starts_with("translate-engine "), "{engine:?}");
     let begun = Instant::now();
     assert_eq!(d.call("GET", "/v1/status", "").0, 200);
     assert_eq!(d.call("PATCH", "/v1/config", r#"{"offlineIdleUnloadSeconds":60}"#).0, 200);
@@ -274,6 +279,10 @@ fn shutdown_and_status_do_not_wait_for_a_long_translation() {
     assert!(d.exits(Duration::from_secs(4)), "kapanış çeviriyi bekledi");
     eprintln!("kapanış: {:?}", begun.elapsed());
     eventually("motor kapandı", Duration::from_secs(2), || s.processes().is_empty());
+}
+
+fn comm(pid: i32) -> String {
+    fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default().trim().to_string()
 }
 
 /// Süreci özel bir D-Bus oturumunda çalıştırır; gerçek oturuma dokunmaz.
@@ -294,11 +303,17 @@ fn popup_opened_from_tray_survives_disabling_the_tray() {
     script(&popup, "exec /bin/sleep 61.75");
     let config = json!({ "engine": "offline", "popupCommand": popup });
     fs::write(s.path("config/config.json"), config.to_string()).unwrap();
+    // Scope isteği yalnız sahte araca gider.
+    script(&s.path("bin/busctl"), &format!("echo \"$*\" >> '{}'", s.path("scope").display()));
     let Some(child) = session(&s, "exec \"$EXE\" daemon") else { return };
     let d = Daemon { child, port: s.port };
     let pid = || d.try_call("GET", "/v1/plugins", "").and_then(|r| r.1["processes"]["tray"]["pid"].as_i64());
     eventually("tepsi başladı", Duration::from_secs(5), || pid().is_some());
     let tray = pid().unwrap() as i32;
+    eventually("tepsinin adı", Duration::from_secs(2), || comm(tray) == "translate-tray");
+    assert_eq!(comm(d.call("GET", "/v1/health", "").1["pid"].as_i64().unwrap() as i32), "translate-cli");
+    let cmdline = fs::read_to_string(format!("/proc/{tray}/cmdline")).unwrap();
+    assert!(cmdline.starts_with("translate-tray\0tray\0"), "{cmdline:?}");
     let bus = || -> Option<String> {
         let env = fs::read(format!("/proc/{tray}/environ")).ok()?;
         let env = String::from_utf8_lossy(&env).into_owned();
@@ -315,6 +330,13 @@ fn popup_opened_from_tray_survives_disabling_the_tray() {
     };
     eventually("tepsi tıklaması", Duration::from_secs(5), click);
     eventually("popup açıldı", Duration::from_secs(5), || s.running("61.75"));
+    eventually("scope isteği", Duration::from_secs(5), || s.path("scope").exists());
+    let popup_pid = fs::read_to_string(s.path("data/popup.pid")).unwrap();
+    let scope = fs::read_to_string(s.path("scope")).unwrap();
+    let unit = format!("StartTransientUnit ssa(sv)a(sa(sv)) app-dev.berkay.translate_app-{popup_pid}");
+    assert!(scope.contains(&unit) && scope.contains(&format!(" PIDs au 1 {popup_pid} Slice s app.slice ")), "{scope}");
+    let sleeping = s.processes().into_iter().find(|(_, c)| c.contains("61.75")).unwrap().0;
+    assert_eq!(sleeping.to_string(), popup_pid, "popup.pid pencerenin kendisi");
     assert_eq!(d.call("PATCH", "/v1/plugins/tray", r#"{"enabled":false}"#).0, 200);
     eventually("tepsi kapandı", Duration::from_secs(3), || !Path::new(&format!("/proc/{tray}")).exists());
     std::thread::sleep(Duration::from_millis(500));

@@ -139,7 +139,7 @@ impl PluginHost {
     fn start(self: &Arc<Self>, state: &mut State, spec: &'static Spec, restarts: u32) {
         let name = spec.name;
         let spawned = Command::new(&self.setup.exe)
-            .arg0("translate-cli")
+            .arg0(format!("translate-{}", spec.command))
             .arg(spec.command)
             .arg(format!("--port={}", self.setup.port))
             .stdin(Stdio::piped())

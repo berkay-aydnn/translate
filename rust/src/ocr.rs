@@ -80,7 +80,7 @@ impl OcrBridge {
     fn run_cli(&self, args: &[String], cancelled: &dyn Fn() -> bool) -> io::Result<Run> {
         let mut command = Command::new(&self.program);
         command
-            .arg0("translate-cli")
+            .arg0("translate-ocr")
             .args(&self.prefix)
             .arg("ocr-cli")
             .args(args)

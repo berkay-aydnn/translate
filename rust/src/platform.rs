@@ -162,6 +162,35 @@ fn exec(mut command: Command, timeout: Duration, input: Option<&str>, capture: b
     Ok(Some(Output { code: status.and_then(|s| s.code()), stdout: text(out), stderr: text(err) }))
 }
 
+/// Ana iş parçacığının (görev yöneticisinde sürecin) adı; çekirdek 15 bayttan sonrasını atar.
+pub fn set_process_name(name: &std::ffi::CStr) {
+    // SAFETY: PR_SET_NAME yalnız verilen NUL sonlu dizgeyi okur.
+    unsafe { libc::prctl(libc::PR_SET_NAME, name.as_ptr()) };
+}
+
+/// Pencere sürecini (popup, ana pencere) başlatır. Süreç açıldıktan sonra, beklemeden, kendi systemd
+/// scope'una taşınır: KDE Sistem İzleyici uygulamayı scope adındaki kimlikle adı ve simgesiyle gösterir.
+/// `systemd-run --scope` yerine D-Bus çağrısı: popup'ı geciktirmez, systemd yanıt vermese de pencere açılır.
+pub fn spawn_window(cmd: &Path, args: &[String]) -> Result<u32> {
+    let pid = spawn_detached(cmd, args)?;
+    // busctl yoksa pencere olduğu yerde kalır.
+    let _ = spawn_detached(Path::new("busctl"), &scope_args(pid));
+    Ok(pid)
+}
+
+fn scope_args(pid: u32) -> Vec<String> {
+    let nanos = std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_nanos();
+    let unit = format!("app-dev.berkay.translate_app-{pid}{:x}.scope", nanos as u32);
+    let pid = pid.to_string();
+    let call = [
+        "--user", "--quiet", "--auto-start=no", "--timeout=5", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))", &unit, "fail",
+        "4", "Description", "s", "Çeviri", "PIDs", "au", "1", &pid, "Slice", "s", "app.slice",
+        "CollectMode", "s", "inactive-or-failed", "0",
+    ];
+    call.map(String::from).to_vec()
+}
+
 /// Arka planda, ebeveynden bağımsız bir süreç başlatır (popup gibi).
 pub fn spawn_detached(cmd: &Path, args: &[String]) -> Result<u32> {
     let mut command = Command::new(cmd);

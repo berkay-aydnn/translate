@@ -596,7 +596,7 @@ impl Setup<'_, '_> {
             }
         } else {
             let content = format!(
-                "{UNIT_MARKER}\n[Unit]\nDescription=Çeviri daemon'u (çevrimiçi/çevrimdışı)\n\
+                "{UNIT_MARKER}\n[Unit]\nDescription=Çeviri\n\
                  Documentation=https://github.com/berkay-aydnn/translate\n\
                  After=graphical-session.target\nPartOf=graphical-session.target\n\n\
                  [Service]\nExecStart={} daemon\nRestart=on-failure\nRestartSec=2\nNice=5\n\n\

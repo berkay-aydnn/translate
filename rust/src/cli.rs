@@ -69,6 +69,7 @@ pub fn run(args: Vec<String>) -> i32 {
         stderr_tty,
         read_stdin,
         notify: platform::notify,
+        spawn_window: platform::spawn_window,
         daemon_exe: std::env::current_exe().ok(),
     }
     .run(&args)
@@ -372,6 +373,7 @@ struct Cli<'a> {
     stderr_tty: bool,
     read_stdin: fn() -> Result<String>,
     notify: fn(&str, &str),
+    spawn_window: fn(&Path, &[String]) -> Result<u32>,
     daemon_exe: Option<PathBuf>,
 }
 
@@ -469,7 +471,7 @@ impl Cli<'_> {
         let log = fs::OpenOptions::new().append(true).create(true).open(&log_path)?;
         let exe = self.daemon_exe.as_ref().ok_or_else(|| fail("Çalıştırılabilir dosya yolu bulunamadı"))?;
         let mut command = Command::new(exe);
-        command.arg("daemon").stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
+        command.arg0("translate-cli").arg("daemon").stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
         // SAFETY: setsid async-signal-safe'tir; fork sonrası başka bir iş yapılmaz.
         unsafe {
             command.pre_exec(|| if libc::setsid() < 0 { Err(io::Error::last_os_error()) } else { Ok(()) });
@@ -502,7 +504,7 @@ impl Cli<'_> {
         let Some(bin) = self.find_popup_binary() else { return self.notify_selection() };
         let pid_file = self.paths.data_dir.join("popup.pid");
         close_previous_popup(&pid_file);
-        let pid = platform::spawn_detached(&bin, &["--popup".to_string(), self.port_arg()])?;
+        let pid = (self.spawn_window)(&bin, &["--popup".to_string(), self.port_arg()])?;
         fs::write(pid_file, pid.to_string())?;
         Ok(0)
     }
@@ -512,7 +514,7 @@ impl Cli<'_> {
         let bin = self
             .find_popup_binary()
             .ok_or_else(|| fail("Arayüz kurulu değil. Kurulum için README'deki adımlara bakın."))?;
-        platform::spawn_detached(&bin, &[self.port_arg()])?;
+        (self.spawn_window)(&bin, &[self.port_arg()])?;
         Ok(0)
     }
 
@@ -802,6 +804,7 @@ mod tests {
             stderr_tty: tty,
             read_stdin: || Ok("stdin metni\n".into()),
             notify: record_notify,
+            spawn_window: platform::spawn_detached, // gerçek systemd'ye dokunulmaz
             daemon_exe: Some(home.join("fake-daemon")),
         }
         .run(&args);
@@ -1080,6 +1083,7 @@ mod tests {
             stderr_tty: true,
             read_stdin: || Ok(String::new()),
             notify: record_notify,
+            spawn_window: platform::spawn_detached, // gerçek systemd'ye dokunulmaz
             daemon_exe: None,
         }
         .run(&["help".into()]);

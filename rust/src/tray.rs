@@ -552,9 +552,6 @@ impl Service {
 
 pub fn run(args: &[String]) -> i32 {
     let port = parse_port(args, std::env::var("TRANSLATE_APP_PORT").ok().as_deref());
-    // /proc/self/exe ile başlatılınca süreç adı "exe" olur.
-    // SAFETY: PR_SET_NAME yalnız verilen NUL sonlu dizgeyi okur.
-    unsafe { libc::prctl(libc::PR_SET_NAME, c"translate-cli".as_ptr()) };
 
     let (requests, queue) = mpsc::channel();
     let (registration, changes) = mpsc::channel();
