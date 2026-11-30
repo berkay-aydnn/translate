@@ -53,7 +53,7 @@ impl Sandbox {
         for sub in ["config", "data", "bin", "tmp"] {
             fs::create_dir_all(dir.path().join(sub)).unwrap();
         }
-        let config = json!({ "engine": "offline", "targetLang": "tr" });
+        let config = json!({ "engine": "offline" });
         fs::write(dir.path().join("config/config.json"), config.to_string()).unwrap();
         fs::write(dir.path().join("config/plugins.json"), plugins.to_string()).unwrap();
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
