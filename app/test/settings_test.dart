@@ -46,6 +46,7 @@ Future<_FakeClient> _pump(
   WidgetTester tester,
   Json json, [
   Size size = const Size(1000, 1400),
+  bool open = true,
 ]) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -65,6 +66,12 @@ Future<_FakeClient> _pump(
       ),
     ),
   );
+  final tile = find.byKey(const ValueKey('advanced'));
+  if (open && !tester.widget<ExpansionTile>(tile).initiallyExpanded) {
+    await tester.ensureVisible(find.text('Gelişmiş (isteğe bağlı)'));
+    await tester.tap(find.text('Gelişmiş (isteğe bağlı)'));
+    await tester.pumpAndSettle();
+  }
   return api;
 }
 
@@ -204,5 +211,15 @@ void main() {
     await tester.tap(find.text('Nasıl alınır?'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Gelişmiş bölümü anahtarsız kapalı, anahtar varsa açık başlar', (tester) async {
+    await _pump(tester, _new(), const Size(1000, 1400), false);
+    expect(find.textContaining('ücretsiz, sınırsız'), findsOneWidget);
+    expect(_field('googleApiKey'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await _pump(tester, _new({'googleApiKey': '••••wxyz', 'hasGoogleApiKey': true}), const Size(1000, 1400), false);
+    expect(_field('googleApiKey'), findsOneWidget);
   });
 }

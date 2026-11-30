@@ -2,7 +2,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // /proc/self/exe ile başlatılınca süreç adı "exe" olur; görev yöneticisinde rol görünsün.
     translate::platform::set_process_name(match args.first().map(String::as_str) {
-        Some("engine-worker") => c"translate-engine",
+        Some("engine-worker") => c"translate-motor",
         Some("tray") => c"translate-tray",
         Some("ocr-cli") => c"translate-ocr",
         _ => c"translate-cli",

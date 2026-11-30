@@ -101,6 +101,10 @@ const KEYS: [(&str, u32, &str); 62] = [
     ("PrintScreen", 0x0100_0009, "Print"),
 ];
 
+/// (büyük, küçük, GNOME keysym)
+const TURKISH: [(char, char, &str); 5] =
+    [('Ç', 'ç', "ccedilla"), ('Ğ', 'ğ', "gbreve"), ('Ö', 'ö', "odiaeresis"), ('Ş', 'ş', "scedilla"), ('Ü', 'ü', "udiaeresis")];
+
 /// Pek çok uygulamanın kendi içinde kullandığı birleşimler; sistemde kayıtlı olmadıkları için ayrıca bilinmeleri gerekir.
 const COMMON: [(&str, &str); 28] = [
     ("Ctrl+A", "Tümünü seç"),
@@ -166,6 +170,9 @@ fn key_name(code: u32) -> Option<String> {
 }
 
 fn key_sym(code: u32) -> Option<String> {
+    if let Some((.., sym)) = TURKISH.iter().find(|(up, ..)| u32::from(*up) == code) {
+        return Some(sym.to_string());
+    }
     KEYS.iter()
         .find(|(_, c, _)| *c == code)
         .map(|(.., sym)| sym.to_string())
@@ -182,7 +189,12 @@ impl Shortcut {
     pub(crate) fn parse(text: &str) -> Result<Self> {
         let bad = || invalid(format!("Geçersiz kısayol: {text} (ör. Alt+Q, Ctrl+Alt+Y, Meta+F2)"));
         let (mut mods, mut key) = (0u32, None);
-        for part in text.split('+') {
+        // "Alt++" → "Alt+Plus": ayırıcıyla aynı olan tuş.
+        let spelled = match text.trim().strip_suffix("++") {
+            Some(head) => format!("{head}+Plus"),
+            None => text.to_string(),
+        };
+        for part in spelled.split('+') {
             let part = part.trim();
             let lower = part.to_lowercase();
             let modifier = match lower.as_str() {
@@ -202,7 +214,7 @@ impl Shortcut {
             if key.is_some() {
                 return Err(bad());
             }
-            let function = lower.strip_prefix('f').and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=12).contains(n));
+            let function = lower.strip_prefix('f').and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=24).contains(n));
             let mut chars = part.chars();
             let code = if let Some(n) = function {
                 F1 + n - 1
@@ -211,6 +223,11 @@ impl Shortcut {
             } else {
                 match (chars.next(), chars.next()) {
                     (Some(c), None) if c.is_ascii_alphanumeric() => u32::from(c.to_ascii_uppercase()),
+                    // Türkçe klavye: noktalı/noktasız i tek bir "I" tuşudur; diğer harflerin Qt kodu büyük harfidir.
+                    (Some('ı' | 'İ'), None) => u32::from('I'),
+                    (Some(c), None) if TURKISH.iter().any(|(up, low, _)| c == *up || c == *low) => {
+                        TURKISH.iter().find(|(up, low, _)| c == *up || c == *low).map_or(0, |(up, ..)| u32::from(*up))
+                    }
                     _ => return Err(bad()),
                 }
             };
@@ -951,6 +968,10 @@ impl Shortcuts {
     }
 
     fn supported(&self) -> Result<()> {
+        // Deneme/taşınabilir daemon (TRANSLATE_APP_HOME), asıl kurulumun masaüstü kısayollarını değiştirmesin.
+        if std::env::var_os("TRANSLATE_APP_HOME").is_some() && std::env::var_os("TRANSLATE_ALLOW_SHORTCUTS").is_none() {
+            return Err(AppError::new(501, "shortcuts_unsupported", "Taşınabilir kipte kısayollar değiştirilemez."));
+        }
         match self.desk.unsupported() {
             Some(reason) => Err(AppError::new(501, "shortcuts_unsupported", reason)),
             None => Ok(()),
@@ -1075,6 +1096,25 @@ mod tests {
     const OCR: &str = "state/kga/dev.berkay.translate-ocr.desktop";
     const SPECTACLE: &str = "167772250|Bölge yakala|org.kde.spectacle.desktop|Spectacle\n"; // Alt+Shift+Z
 
+    /// Arayüzün (app/lib/main_window/shortcut_keys.dart) gönderebildiği bütün tuşlar okunabilmeli.
+    #[test]
+    fn every_key_the_ui_sends_is_accepted() {
+        let named = "Space Return Enter Tab Esc Backspace Del Ins Home End PgUp PgDown Up Down Left Right Print Pause";
+        let mut keys: Vec<String> = named.split(' ').map(String::from).collect();
+        keys.extend((1..=24).map(|n| format!("F{n}")));
+        keys.extend(('!'..='~').filter(|c| !c.is_ascii_lowercase()).map(String::from));
+        keys.extend("ÇĞÖŞÜI".chars().map(String::from));
+        for key in keys {
+            let text = format!("Ctrl+Alt+{key}");
+            let s = Shortcut::parse(&text).unwrap_or_else(|e| panic!("{text}: {e}")).validate().unwrap();
+            assert_eq!(Shortcut::parse(&s.text).unwrap(), s, "{text}");
+            assert!(s.gnome.is_ascii(), "{text}: {}", s.gnome);
+        }
+        assert_eq!(Shortcut::parse("Alt+ş").unwrap().qt, 0x0800_015E);
+        assert_eq!(Shortcut::parse("Alt+ı").unwrap().text, "Alt+I");
+        assert_eq!(Shortcut::parse("Alt+F13").unwrap().gnome, "<Alt>F13");
+    }
+
     #[test]
     fn parsing() {
         let parsed = |t: &str| Shortcut::parse(t).map(|s| (s.text, s.qt, s.gnome)).unwrap();
@@ -1085,7 +1125,7 @@ mod tests {
         assert_eq!(parsed("Alt+,"), expect("Alt+,", 0x0800_002C, "<Alt>comma"));
         assert_eq!(parsed("super+pageup"), expect("Meta+PgUp", 0x1100_0016, "<Super>Page_Up"));
         assert_eq!(parsed("Shift+Space").1, 0x0200_0020);
-        for bad in ["", "Alt", "Alt+", "Alt+Q+W", "Alt+F13", "Alt+ş", "Hyper+Q", "Alt+Alt+Q", "+"] {
+        for bad in ["", "Alt", "Alt+", "Alt+Q+W", "Alt+F25", "Alt+ж", "Hyper+Q", "Alt+Alt+Q", "+"] {
             assert_eq!(Shortcut::parse(bad).unwrap_err().code, "invalid_shortcut", "{bad}");
         }
         for bad in ["Q", "F5", "Shift+Q", "Shift+Space", "Shift+1", "Print"] {

@@ -270,7 +270,7 @@ impl Shared {
         let mut command = Command::new(&self.worker_exe);
         // "/proc/self/exe" görev yöneticisinde anlamsızdır.
         if self.worker_exe.starts_with("/proc/self") {
-            command.arg0("translate-engine");
+            command.arg0("translate-motor");
         }
         let mut child = command
             .arg("engine-worker")
